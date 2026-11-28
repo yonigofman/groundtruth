@@ -28,7 +28,7 @@ const CATS = [['coin', 'Coin'], ['jewelry', 'Jewelry'], ['relic', 'Relic'], ['bu
 const catKey = c => CATS.some(x => x[0] === c) ? c : 'other';
 const catLabel = c => CATS.find(x => x[0] === catKey(c))[1];
 const SRC = {gps: 'GPS fix', photo: 'from photo', track: 'from track by time', manual: 'entered', map: 'placed on map'};
-const SWEEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3], ACCS = [10, 15, 20, 30, 50];
+const SWEEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3], ACCS = [0.5, 1, 3, 5, 10, 15, 20, 30, 50];
 const coarse = matchMedia('(pointer:coarse)').matches, darkQ = matchMedia('(prefers-color-scheme: dark)');
 const rid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const pad = n => String(n).padStart(2, '0');
@@ -38,6 +38,8 @@ const fmtTime = ms => new Date(ms).toLocaleTimeString([], {hour: '2-digit', minu
 const fmtDate = ms => new Date(ms).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'});
 const fmtDist = m => m < 1000 ? [String(Math.round(m)), 'm'] : [(m / 1000).toFixed(m < 10000 ? 2 : 1), 'km'];
 const fmtDur = s => { const m = Math.round(s / 60); return m < 60 ? [String(m), 'min'] : [`${Math.floor(m / 60)}h ${pad(m % 60)}`, 'm']; };
+const fmtAcc = a => a < 1 ? a.toFixed(2) : a < 10 ? a.toFixed(1) : String(Math.round(a));
+const accQual = a => a < 0.1 ? ' · RTK' : a < 1 ? ' · sub-meter' : '';
 const fmtArea = a => a < 10000 ? [Math.round(a).toLocaleString(), 'm²'] : [(a / 10000).toFixed(2), 'ha'];
 const toLocalInput = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const fromLocalInput = v => { const t = v ? new Date(v).getTime() : NaN; return Number.isFinite(t) ? t : NaN; };
@@ -87,7 +89,7 @@ const LS = {get(k, d) { try { const v = localStorage.getItem('gt.' + k); return 
 const S = {
   hunts: new Map(), finds: new Map(), hunt: LS.get('hunt', null), sel: null, view: 'list', sheet: false, pick: null,
   others: LS.get('others', true), band: LS.get('band', true), follow: true, layer: LS.get('layer', 'sat'),
-  set: Object.assign({sweep: 1, maxAcc: 20, wake: true}, LS.get('settings', {})),
+  set: Object.assign({sweep: 1, maxAcc: 20, wake: true, smooth: true}, LS.get('settings', {})),
   fix: null, gps: 'off', rec: false, recId: null, brk: true, dirty: false, loaded: false
 };
 const toastEl = $('#toasts');
@@ -140,7 +142,7 @@ map.setView(lastView ? lastView.c : [31.7, 35.0], lastView ? lastView.z : 8);
 map.attributionControl.setPrefix(false);
 const tiles = {
   sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxNativeZoom: 19, maxZoom: 22, crossOrigin: true, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics'}),
-  map: L.tileLayer('https://{s}.basemaps.cartocdn.com/{style}/{z}/{x}/{y}{r}.png', {style: darkQ.matches ? 'dark_all' : 'rastertiles/voyager', subdomains: 'abcd', maxNativeZoom: 20, maxZoom: 22, crossOrigin: true, attribution: '© OpenStreetMap contributors © CARTO'})
+  map: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxNativeZoom: 19, maxZoom: 22, crossOrigin: true, attribution: '© OpenStreetMap contributors'})
 };
 let base = null;
 const othersG = L.layerGroup().addTo(map);
@@ -157,8 +159,9 @@ function restyle() {
   line.setStyle({color: c.line, weight: S.band ? 1.5 : 3});
   othersG.eachLayer(l => { if (l.options.kind === 'band') l.setStyle({color: c.other, opacity: S.band ? c.otherOp : .55, weight: S.band ? w : 2}); else if (l.setStyle) l.setStyle({color: c.other}); });
 }
-function setLayer(k) { if (base) map.removeLayer(base); S.layer = tiles[k] ? k : 'sat'; base = tiles[S.layer].addTo(map); LS.set('layer', S.layer); restyle(); }
-darkQ.addEventListener('change', () => { tiles.map.options.style = darkQ.matches ? 'dark_all' : 'rastertiles/voyager'; tiles.map.redraw(); restyle(); });
+const tileTheme = () => document.body.classList.toggle('streetdark', S.layer === 'map' && darkQ.matches);
+function setLayer(k) { if (base) map.removeLayer(base); S.layer = tiles[k] ? k : 'sat'; base = tiles[S.layer].addTo(map); LS.set('layer', S.layer); tileTheme(); restyle(); }
+darkQ.addEventListener('change', () => { tileTheme(); restyle(); });
 map.on('zoomend', restyle);
 map.on('dragstart', () => { if (S.follow) { S.follow = false; renderCtrls(); } });
 map.on('moveend', () => { const c = map.getCenter(); LS.set('view', {c: [+c.lat.toFixed(6), +c.lng.toFixed(6)], z: map.getZoom()}); });
@@ -196,12 +199,33 @@ function startGPS() {
   watchId = navigator.geolocation.watchPosition(onFix, onGeoErr, {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
 }
 function stopGPS() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; }
-let firstFix = true;
+/* Position filter: a light Kalman filter tuned for walking with a detector, plus a jump gate.
+   A precise external receiver reports small accuracy values, so the filter then follows it almost 1:1. */
+const KF = {lat: null, lon: null, v: 0, t: 0, rej: 0}, KF_Q = 1.5;
+const kfReset = () => { KF.lat = null; KF.rej = 0; };
+function kfUpdate(lat, lon, acc, t) {
+  acc = Math.max(acc, 0.01);
+  if (KF.lat == null) { Object.assign(KF, {lat, lon, v: acc * acc, t, rej: 0}); return true; }
+  const dt = Math.max(0, (t - KF.t) / 1000), vp = KF.v + dt * KF_Q * KF_Q;
+  const d = hav([KF.lat, KF.lon], [lat, lon]), allow = 3 * Math.max(dt, 1) + 2.5 * Math.sqrt(vp + acc * acc);
+  if (d > allow) { if (++KF.rej < 5) return false; Object.assign(KF, {lat, lon, v: acc * acc, t, rej: 0}); return true; }
+  KF.rej = 0; const k = vp / (vp + acc * acc);
+  KF.lat += k * (lat - KF.lat); KF.lon += k * (lon - KF.lon); KF.v = (1 - k) * vp; KF.t = t;
+  return true;
+}
+let firstFix = true, preciseWarned = false;
 function onFix(pos) {
-  const c = pos.coords; S.fix = {lat: c.latitude, lon: c.longitude, acc: c.accuracy || 999, t: pos.timestamp || Date.now()}; S.gps = 'ok';
-  if (!$('#banner').hidden && /blocked|GPS fix/.test($('#banner').textContent)) banner('');
+  const c = pos.coords, raw = {lat: c.latitude, lon: c.longitude, acc: c.accuracy || 999, t: pos.timestamp || Date.now()};
+  S.gps = 'ok'; S.raw = raw;
+  if (F && F.avg && raw.t - F.avgStart < 120000) { F.avg.push(raw); updateAvg(); }
+  const bt = $('#banner').hidden ? '' : $('#banner').textContent;
+  if (raw.acc > 500 && !preciseWarned) { preciseWarned = true; banner('Location is approximate. Turn on precise location for this site. iPhone: Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.'); }
+  else if (bt && (/blocked|GPS fix/.test(bt) || (/approximate/.test(bt) && raw.acc < 100))) banner('');
+  if (S.set.smooth) { if (!kfUpdate(raw.lat, raw.lon, raw.acc, raw.t)) { renderStats(); return; } }
+  else Object.assign(KF, {lat: raw.lat, lon: raw.lon, t: raw.t});
+  S.fix = {lat: KF.lat, lon: KF.lon, acc: raw.acc, t: raw.t};
   const ll = [S.fix.lat, S.fix.lon];
-  me.setLatLng(ll); accC.setLatLng(ll).setRadius(Math.max(1, S.fix.acc));
+  me.setLatLng(ll); accC.setLatLng(ll).setRadius(Math.max(0.05, S.fix.acc));
   if (!map.hasLayer(me)) { accC.addTo(map); me.addTo(map); }
   if (me._icon) me._icon.classList.remove('stale');
   if (firstFix) { firstFix = false; if (S.follow) map.setView(ll, Math.max(map.getZoom(), 19)); }
@@ -218,8 +242,8 @@ function addPoint(fx) {
   const h = S.hunts.get(S.recId); if (!h) return;
   if (fx.acc > S.set.maxAcc) return;
   const t = h.track, last = t[t.length - 1];
-  const p = [+fx.lat.toFixed(7), +fx.lon.toFixed(7), Math.round(fx.t / 1000), Math.round(fx.acc), S.brk || !last ? 1 : 0];
-  if (last && !p[4] && hav(last, p) < Math.max(1, fx.acc * .2)) return;
+  const p = [+fx.lat.toFixed(8), +fx.lon.toFixed(8), Math.round(fx.t / 1000), +fx.acc.toFixed(fx.acc < 10 ? 2 : 0), S.brk || !last ? 1 : 0];
+  if (last && !p[4] && hav(last, p) < Math.min(2, Math.max(0.3, fx.acc * .2))) return;
   if (last && p[2] < last[2]) return;
   S.brk = false; t.push(p); S.dirty = true;
   if (h.id === S.hunt) drawTrack();
@@ -263,7 +287,7 @@ function renderStats() {
   const el = $('#stats'), h = curHunt(), tr = h && h.track || [];
   const live = S.rec && S.recId === (h && h.id), poor = S.gps === 'ok' && S.fix && S.fix.acc > S.set.maxAcc;
   const st = live ? (poor ? '<span class="rec poor">Tracking, weak GPS</span>' : '<span class="rec on">Tracking</span>') : `<span class="rec">${tr.length ? 'Paused' : 'Not tracking'}</span>`;
-  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS ±${Math.round(S.fix.acc)} m</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${{off: 'GPS off', wait: 'Finding GPS', denied: 'GPS blocked', err: 'No GPS fix'}[S.gps] || ''}</span>`;
+  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS ±${fmtAcc(S.fix.acc)} m${accQual(S.fix.acc)}</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${{off: 'GPS off', wait: 'Finding GPS', denied: 'GPS blocked', err: 'No GPS fix'}[S.gps] || ''}</span>`;
   const cc = (l, v) => `<div class="cc"><p class="cap">${l}</p><span class="v">${esc(v[0])}${v[1] ? `<small>${esc(v[1])}</small>` : ''}</span></div>`;
   let body = '';
   if (h) {
@@ -320,7 +344,7 @@ function renderDetail(el) {
     <dl class="meta"><dt>Category</dt><dd><span class="tag">${catKey(f.cat)}</span>${esc(catLabel(f.cat))}</dd>
       <dt>Depth</dt><dd class="mono">${Number.isFinite(f.depth) ? esc(f.depth) + ' cm' : '—'}</dd>
       <dt>Signal ID</dt><dd class="mono">${Number.isFinite(f.vdi) ? esc(f.vdi) : '—'}</dd>
-      <dt>Location</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC[f.src] || '')}${Number.isFinite(f.acc) ? ' ±' + Math.round(f.acc) + ' m' : ''}</span>` : '<span class="pip">No location</span>'}</dd>
+      <dt>Location</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC[f.src] || '')}${Number.isFinite(f.acc) ? ' ±' + fmtAcc(f.acc) + ' m' : ''}</span>` : '<span class="pip">No location</span>'}</dd>
       ${hasLoc(f) ? '<dt>From you</dt><dd class="mono" id="dist">—</dd>' : ''}
       <dt>Hunt</dt><dd>${esc(h ? h.name : '')}</dd></dl>
     ${f.notes ? `<p class="notes">${esc(f.notes)}</p>` : ''}
@@ -383,13 +407,21 @@ function settingsDlg() {
   openModal(`<form><div class="dlh"><p class="cap">Settings</p><h2 id="mt" class="dt disp">Tracking and coverage</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="Close">${ic('x')}</button></div>
     <div class="dlb"><div class="g2">
       <label class="fld"><span>Sweep width</span><select class="inp" id="sSweep">${SWEEPS.map(v => `<option value="${v}"${v === s.sweep ? ' selected' : ''}>${v} m</option>`).join('')}</select></label>
-      <label class="fld"><span>Ignore GPS worse than</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>±${v} m</option>`).join('')}</select></label></div>
+      <label class="fld"><span>Ignore GPS worse than</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>±${v} m${v < 1 ? ' (RTK)' : ''}</option>`).join('')}</select></label></div>
       <p class="hint">Sweep width is the width of your swing, not the coil. It sets how wide the coverage band is.</p>
+      <label class="chk"><input type="checkbox" id="sSmooth"${s.smooth ? ' checked' : ''}> Smooth GPS jumps</label>
+      <p class="hint">Filters out position jumps that are faster than walking and steadies the track. Leave it on, also with an external receiver.</p>
       <label class="chk"><input type="checkbox" id="sWake"${s.wake ? ' checked' : ''}> Keep the screen on while tracking</label>
+      <details class="rcv"><summary>Use an external GNSS receiver for sub-meter or centimeter accuracy</summary>
+        <p>Pair a Bluetooth GNSS receiver with the phone. Once the phone uses it as its location source, Groundtruth picks it up with no setup here.</p>
+        <p><b>iPhone:</b> use an MFi-certified receiver whose app feeds iOS Location Services, such as Bad Elf Flex. Non-MFi boards (ArduSimple, SparkFun) can't feed iPhone apps.</p>
+        <p><b>Android:</b> any Bluetooth receiver that outputs NMEA, plus a mock location app such as GNSS Master, Bluetooth GNSS or Lefebure NTRIP Client. Pick it under Developer options → Select mock location app. The same app connects to an RTK correction service (NTRIP).</p>
+        <p>Then set "Ignore GPS worse than" to ±1 m, or ±0.5 m to record only RTK-fixed points.</p></details>
       <p class="hint" id="sStore"></p></div>
     <div class="dlf"><button type="button" class="btn gh" data-act="mcancel">Cancel</button><button type="submit" class="btn pri">Save</button></div></form>`,
     {onOk: () => {
-      S.set = {sweep: +$('#sSweep').value || 1, maxAcc: +$('#sAcc').value || 20, wake: $('#sWake').checked}; LS.set('settings', S.set);
+      const sm = $('#sSmooth').checked; if (sm !== S.set.smooth) kfReset();
+      S.set = {sweep: +$('#sSweep').value || 1, maxAcc: +$('#sAcc').value || 20, wake: $('#sWake').checked, smooth: sm}; LS.set('settings', S.set);
       if (S.rec) wake(S.set.wake); closeModal(); render();
     }});
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#sStore'); if (el) el.textContent = `Stored on this device: ${(e.usage / 1048576).toFixed(1)} MB. Back up from the menu now and then.`; }).catch(() => {});
@@ -400,8 +432,8 @@ let F = null;
 function locOptions() {
   const h = F.huntId && S.hunts.get(F.huntId), at = fromLocalInput($('#fAt') ? $('#fAt').value : '') || Date.now(), o = F.orig, opts = [];
   if (o && hasLoc(o)) opts.push(['keep', `Keep: ${fmtLL(o)}`]);
-  const fresh = S.fix && Date.now() - S.fix.t < 60000;
-  if (fresh) opts.push(['gps', `Here now · GPS ±${Math.round(S.fix.acc)} m`]);
+  const fresh = S.fix && Date.now() - S.fix.t < 60000, av = avgResult(F.avg);
+  if (fresh || av) opts.push(['gps', gpsLabel(av)]);
   if (F.photoLoc) opts.push(['photo', `From photo · ${fmtLL(F.photoLoc)}`]);
   if (h && onTrack(h.track, at)) opts.push(['track', `From track at ${fmtTime(at)}`]);
   opts.push(['manual', 'Enter coordinates'], ['map', 'Place on the map after saving'], ['none', 'No location']);
@@ -413,6 +445,25 @@ function locOptions() {
   }
   return {opts, def};
 }
+function avgResult(samples) {
+  if (!samples || !samples.length) return null;
+  const accs = samples.map(s => s.acc).sort((a, b) => a - b), med = accs[accs.length >> 1];
+  const use = samples.filter(s => s.acc <= med * 2);
+  let sw = 0, la = 0, lo = 0;
+  for (const s of use) { const w = 1 / (s.acc * s.acc); sw += w; la += w * s.lat; lo += w * s.lon; }
+  const dur = (use[use.length - 1].t - use[0].t) / 1000, nEff = Math.max(1, Math.min(use.length, dur / 5 + 1));
+  const acc = Math.max(Math.sqrt(1 / sw) * Math.sqrt(use.length / nEff), accs[0] * 0.35);
+  return {lat: la / sw, lon: lo / sw, acc, n: use.length, dur};
+}
+const gpsLabel = av => av && av.n > 1 ? `Here · averaged ${av.n} fixes ±${fmtAcc(av.acc)} m` : `Here now · GPS ±${fmtAcc(S.fix ? S.fix.acc : 0)} m`;
+function updateAvg() {
+  const sel = $('#fLocMode'); if (!F || !sel) return;
+  const o = sel.querySelector('option[value=gps]');
+  if (!o) { renderLoc(); return; }
+  o.textContent = gpsLabel(avgResult(F.avg));
+  if (sel.value === 'gps') $('#locHint').textContent = avgHint();
+}
+const avgHint = () => F && F.avg && F.avg.length > 1 ? `Stay on the spot while you fill this in. Every few seconds of averaging tightens the fix (${Math.round((F.avg[F.avg.length - 1].t - F.avg[0].t) / 1000)} s so far).` : 'Stay on the spot while you fill this in. The position is averaged until you save.';
 function renderLoc() {
   if (!F || !$('#fLocMode')) return;
   const {opts, def} = locOptions(); const sel = $('#fLocMode');
@@ -420,13 +471,13 @@ function renderLoc() {
   $('#fLocWrap').hidden = def !== 'manual';
   const c = parseCoords($('#fLoc').value), v = $('#fLoc').value.trim();
   $('#locHint').className = 'hint' + (def === 'manual' && v && !c ? ' warn' : '');
-  $('#locHint').textContent = def === 'manual' ? (v && !c ? 'Not coordinates. Use "lat, lon" in decimal degrees, or paste a maps link.' : '') : def === 'map' ? "After saving, move the map under the crosshair and tap Set here." : '';
+  $('#locHint').textContent = def === 'manual' ? (v && !c ? 'Not coordinates. Use "lat, lon" in decimal degrees, or paste a maps link.' : '') : def === 'map' ? "After saving, move the map under the crosshair and tap Set here." : def === 'gps' && F.avg ? avgHint() : '';
   $('#atHint').textContent = F.photoTime ? 'Time taken from the photo.' : '';
 }
 function openFind(id) {
   closeMenu();
   const o = id ? S.finds.get(id) : null, h = o ? S.hunts.get(o.hunt) : curHunt(), n = o ? findsOf(o.hunt).findIndex(x => x.id === id) + 1 : 0;
-  F = {id, orig: o, huntId: o ? o.hunt : h && h.id, photos: o && Array.isArray(o.photos) ? o.photos.slice() : [], added: [], removed: [], tmp: [], photoLoc: null, photoTime: false, timeTouched: !!o, mode: null};
+  F = {id, orig: o, huntId: o ? o.hunt : h && h.id, photos: o && Array.isArray(o.photos) ? o.photos.slice() : [], added: [], removed: [], tmp: [], photoLoc: null, photoTime: false, timeTouched: !!o, mode: null, avg: watchId != null ? (S.raw && Date.now() - S.raw.t < 3000 ? [S.raw] : []) : null, avgStart: Date.now()};
   const loc = o && hasLoc(o) ? `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}` : '';
   openModal(`<form><div class="dlh"><p class="cap">${o ? 'Find ' + pad(n) : 'New find'}${h ? ' · ' + esc(h.name) : ''}</p><h2 id="mt" class="dt disp">${o ? 'Edit find' : 'Log a find'}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="Close">${ic('x')}</button></div>
     <div class="dlb"><div class="tiles" id="tiles"></div>
@@ -485,7 +536,7 @@ async function saveFind() {
     const cat = catKey($('#fCat').value), at = fromLocalInput($('#fAt').value), when = Number.isFinite(at) ? at : Date.now(), mode = $('#fLocMode').value, o = F.orig;
     let loc = null, src = null, acc = null;
     if (mode === 'keep' && hasLoc(o)) { loc = o; src = o.src; acc = o.acc; }
-    else if (mode === 'gps' && S.fix) { loc = S.fix; src = 'gps'; acc = Math.round(S.fix.acc); }
+    else if (mode === 'gps') { const av = avgResult(F.avg); if (av && av.n > 1) loc = av; else if (S.fix) loc = S.fix; if (loc) { src = 'gps'; acc = +loc.acc.toFixed(loc.acc < 10 ? 2 : 0); } }
     else if (mode === 'photo' && F.photoLoc) { loc = F.photoLoc; src = 'photo'; }
     else if (mode === 'track') { loc = onTrack(h.track, when); src = loc ? 'track' : null; }
     else if (mode === 'manual') { loc = parseCoords($('#fLoc').value); if (!loc) { btn.disabled = false; toast('Enter coordinates as "lat, lon", or pick another location option.'); return; } src = 'manual'; }

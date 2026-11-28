@@ -1,6 +1,6 @@
 /* Groundtruth service worker: app shell offline, map tiles cached as you view them. */
-const SHELL_CACHE = 'gt-shell-v1';
-const TILE_CACHE = 'gt-tiles-v1';
+const SHELL_CACHE = 'gt-shell-v2';
+const TILE_CACHE = 'gt-tiles-v2';
 const TILE_LIMIT = 2500;
 const SHELL = [
   './', './index.html', './app.css', './app.js', './manifest.webmanifest',
@@ -8,7 +8,7 @@ const SHELL = [
   './fonts/InstrumentSans-Variable.woff2', './fonts/InstrumentSansCondensed-Variable.woff2', './fonts/JetBrainsMono-Variable.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
-const TILE_HOSTS = ['server.arcgisonline.com', 'basemaps.cartocdn.com'];
+const TILE_HOSTS = ['server.arcgisonline.com', 'tile.openstreetmap.org'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL_CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
