@@ -26,27 +26,36 @@ const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0
 const MARK = (s = 18) => `<svg class="mark anim" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path class="mp" d="M7 3v18M7 12l6-6M7 12l6 6"/><circle class="mo" cx="7" cy="12" r="2.4"/><circle class="ml a" cx="14.5" cy="4.5" r="2.2"/><circle class="ml b" cx="14.5" cy="19.5" r="2.2"/></svg>`;
 const CATS = [['coin', 'Coin'], ['jewelry', 'Jewelry'], ['relic', 'Relic'], ['button', 'Button'], ['ammo', 'Ammo or shell'], ['junk', 'Junk'], ['other', 'Other']];
 const catKey = c => CATS.some(x => x[0] === c) ? c : 'other';
-const catLabel = c => CATS.find(x => x[0] === catKey(c))[1];
-const SRC = {gps: 'GPS fix', photo: 'from photo', track: 'from track by time', manual: 'entered', map: 'placed on map'};
+const catLabel = c => t('cat_' + catKey(c));
+const SRC = k => k ? t('src_' + k) : '';
 const SWEEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3], ACCS = [0.5, 1, 3, 5, 10, 15, 20, 30, 50];
 const coarse = matchMedia('(pointer:coarse)').matches, darkQ = matchMedia('(prefers-color-scheme: dark)');
 const rid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const pad = n => String(n).padStart(2, '0');
 const hasLoc = f => !!f && Number.isFinite(f.lat) && Number.isFinite(f.lon);
-const fmtLL = c => `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`;
-const fmtTime = ms => new Date(ms).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-const fmtDate = ms => new Date(ms).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'});
-const fmtDist = m => m < 1000 ? [String(Math.round(m)), 'm'] : [(m / 1000).toFixed(m < 10000 ? 2 : 1), 'km'];
-const fmtDur = s => { const m = Math.round(s / 60); return m < 60 ? [String(m), 'min'] : [`${Math.floor(m / 60)}h ${pad(m % 60)}`, 'm']; };
-const fmtAcc = a => a < 1 ? a.toFixed(2) : a < 10 ? a.toFixed(1) : String(Math.round(a));
-const accQual = a => a < 0.1 ? ' · RTK' : a < 1 ? ' · sub-meter' : '';
-const fmtArea = a => a < 10000 ? [Math.round(a).toLocaleString(), 'm²'] : [(a / 10000).toFixed(2), 'ha'];
+const fmtLL = c => `\u2066${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}\u2069`;
+const LOCALES = {en: 'en-GB', ru: 'ru-RU', he: 'he-IL'}, LANGS = [['en', 'English'], ['ru', 'Русский'], ['he', 'עברית']];
+let LANG = 'en', LOC = 'en-GB', PR = new Intl.PluralRules('en-GB');
+function t(k, v) {
+  const d = window.GT_I18N || {}; let s = d[LANG] && d[LANG][k]; if (s == null) s = d.en && d.en[k]; if (s == null) return k;
+  if (typeof s === 'object') s = s[PR.select(v && v.n || 0)] || s.other;
+  return v ? s.replace(/\{(\w+)\}/g, (m, x) => v[x] != null ? v[x] : m) : s;
+}
+const T = (k, v) => esc(t(k, v));
+const nf = (x, d) => x.toLocaleString(LOC, {minimumFractionDigits: d, maximumFractionDigits: d});
+const fmtTime = ms => new Date(ms).toLocaleTimeString(LOC, {hour: '2-digit', minute: '2-digit'});
+const fmtDate = ms => new Date(ms).toLocaleDateString(LOC, {day: 'numeric', month: 'short', year: 'numeric'});
+const fmtDist = m => m < 1000 ? [nf(m, 0), t('u_m')] : [nf(m / 1000, m < 10000 ? 2 : 1), t('u_km')];
+const fmtDur = s => { const m = Math.round(s / 60); return m < 60 ? [String(m), t('u_min')] : [`${Math.floor(m / 60)} ${t('u_h')} ${pad(m % 60)}`, t('u_min')]; };
+const fmtAcc = a => a < 1 ? nf(a, 2) : a < 10 ? nf(a, 1) : nf(a, 0);
+const accQual = a => a < 0.1 ? ' · RTK' : a < 1 ? ' · ' + t('subMeter') : '';
+const fmtArea = a => { const big = LANG === 'he' ? 1000 : 10000; return a < big ? [nf(a, 0), t('u_m2')] : [nf(a / big, 2), t('u_big')]; };
 const toLocalInput = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const fromLocalInput = v => { const t = v ? new Date(v).getTime() : NaN; return Number.isFinite(t) ? t : NaN; };
 const num = v => { v = String(v ?? '').trim(); return v === '' || !Number.isFinite(+v) ? null : +v; };
 function hav(a, b) { const r = Math.PI / 180, dA = (b[0] - a[0]) * r, dO = (b[1] - a[1]) * r; const s = Math.sin(dA / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dO / 2) ** 2; return 12742017.6 * Math.asin(Math.sqrt(s)); }
 function bearing(a, b) { const r = Math.PI / 180, y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r), x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r); return (Math.atan2(y, x) / r + 360) % 360; }
-const compass = d => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
+const compass = d => t('dirs').split(',')[Math.round(d / 45) % 8];
 /* Track points: [lat, lon, unixSeconds, accuracyM, segmentBreak(0|1)] */
 const segs = t => { const out = []; let cur = null; for (const p of t || []) { if (!cur || p[4]) { cur = []; out.push(cur); } cur.push([p[0], p[1]]); } return out; };
 const dC = new WeakMap();
@@ -86,6 +95,8 @@ const idb = (() => {
   return {all: s => tx(s, 'readonly', st => st.getAll()), get: (s, k) => tx(s, 'readonly', st => st.get(k)), put: (s, v) => tx(s, 'readwrite', st => st.put(v)), del: (s, k) => tx(s, 'readwrite', st => st.delete(k))};
 })();
 const LS = {get(k, d) { try { const v = localStorage.getItem('gt.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('gt.' + k, JSON.stringify(v)); } catch (e) {} }};
+LANG = (() => { const s = LS.get('lang', null); if (s && LOCALES[s]) return s; const n = (navigator.language || 'en').slice(0, 2).toLowerCase(); return n === 'iw' ? 'he' : LOCALES[n] ? n : 'en'; })();
+LOC = LOCALES[LANG]; PR = new Intl.PluralRules(LOC);
 const S = {
   hunts: new Map(), finds: new Map(), hunt: LS.get('hunt', null), sel: null, view: 'list', sheet: false, pick: null,
   others: LS.get('others', true), band: LS.get('band', true), follow: true, layer: LS.get('layer', 'sat'),
@@ -94,8 +105,9 @@ const S = {
 };
 const toastEl = $('#toasts');
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; toastEl.append(t); setTimeout(() => t.remove(), 5000); }
-function banner(msg) { const b = $('#banner'); b.hidden = !msg; b.innerHTML = msg ? '<span class="pip"></span><span></span>' : ''; if (msg) b.lastChild.textContent = msg; }
-const saveErr = () => toast("Couldn't save on this device. Storage may be full.");
+let bannerKey = '';
+function banner(k) { bannerKey = k || ''; const b = $('#banner'); b.hidden = !k; b.innerHTML = k ? '<span class="pip"></span><span></span>' : ''; if (k) b.lastChild.textContent = t(k); }
+const saveErr = () => toast(t('saveErr'));
 async function putHunt(h) { S.hunts.set(h.id, h); await idb.put('hunts', h); }
 async function putFind(f) { S.finds.set(f.id, f); await idb.put('finds', f); }
 let persisted = false;
@@ -103,7 +115,7 @@ function persist() { if (persisted) return; persisted = true; if (navigator.stor
 const hunts = () => [...S.hunts.values()].sort((a, b) => (b.date || 0) - (a.date || 0));
 const findsOf = hid => [...S.finds.values()].filter(f => f.hunt === hid).sort((a, b) => (a.at || 0) - (b.at || 0) || (a.created || 0) - (b.created || 0));
 function curHunt() { const hs = hunts(); if (!hs.length) return null; let h = S.hunts.get(S.hunt); if (!h) { h = hs[0]; S.hunt = h.id; } return h; }
-const defaultName = () => 'Hunt ' + new Date().toLocaleDateString([], {day: 'numeric', month: 'short'});
+const defaultName = () => t('huntDefault', {date: new Date().toLocaleDateString(LOC, {day: 'numeric', month: 'short'})});
 async function createHunt(name, date) { const h = {id: rid('h_'), name, date, track: [], created: Date.now()}; await putHunt(h); S.hunt = h.id; LS.set('hunt', h.id); persist(); return h; }
 const urls = new Map();
 async function photoURL(id) { if (urls.has(id)) return urls.get(id); const r = await idb.get('photos', id); if (!r || !r.blob) return ''; const u = URL.createObjectURL(r.blob); urls.set(id, u); return u; }
@@ -172,7 +184,7 @@ function drawOthers() {
   for (const o of hunts()) {
     if (h && o.id === h.id) continue;
     if (o.track && o.track.length > 1) L.polyline(segs(o.track), {kind: 'band', interactive: false, lineCap: 'round', lineJoin: 'round', color: c.other}).addTo(othersG);
-    for (const f of findsOf(o.id)) if (hasLoc(f)) L.circleMarker([f.lat, f.lon], {radius: 3.5, weight: 1.5, color: c.other, fillColor: '#ffffff', fillOpacity: .9}).bindTooltip(`${f.title} · ${o.name}`).addTo(othersG);
+    for (const f of findsOf(o.id)) if (hasLoc(f)) L.circleMarker([f.lat, f.lon], {radius: 3.5, weight: 1.5, color: c.other, fillColor: '#ffffff', fillOpacity: .9}).bindTooltip(esc(`${f.title} · ${o.name}`)).addTo(othersG);
   }
   restyle();
 }
@@ -193,8 +205,8 @@ function fitHunt(h = curHunt()) {
 let watchId = null, wakeLock = null;
 function startGPS() {
   if (watchId != null) return;
-  if (!window.isSecureContext) { S.gps = 'err'; banner('GPS needs HTTPS. Open this app from an https:// address.'); renderStats(); return; }
-  if (!('geolocation' in navigator)) { S.gps = 'err'; banner("This browser can't read GPS."); renderStats(); return; }
+  if (!window.isSecureContext) { S.gps = 'err'; banner('httpsNeeded'); renderStats(); return; }
+  if (!('geolocation' in navigator)) { S.gps = 'err'; banner('noGeo'); renderStats(); return; }
   S.gps = S.fix ? 'ok' : 'wait'; renderStats();
   watchId = navigator.geolocation.watchPosition(onFix, onGeoErr, {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
 }
@@ -218,9 +230,8 @@ function onFix(pos) {
   const c = pos.coords, raw = {lat: c.latitude, lon: c.longitude, acc: c.accuracy || 999, t: pos.timestamp || Date.now()};
   S.gps = 'ok'; S.raw = raw;
   if (F && F.avg && raw.t - F.avgStart < 120000) { F.avg.push(raw); updateAvg(); }
-  const bt = $('#banner').hidden ? '' : $('#banner').textContent;
-  if (raw.acc > 500 && !preciseWarned) { preciseWarned = true; banner('Location is approximate. Turn on precise location for this site. iPhone: Settings → Privacy & Security → Location Services → Safari Websites → Precise Location.'); }
-  else if (bt && (/blocked|GPS fix/.test(bt) || (/approximate/.test(bt) && raw.acc < 100))) banner('');
+  if (raw.acc > 500 && !preciseWarned) { preciseWarned = true; banner('approx'); }
+  else if (bannerKey === 'geoBlocked' || (bannerKey === 'approx' && raw.acc < 100)) banner('');
   if (S.set.smooth) { if (!kfUpdate(raw.lat, raw.lon, raw.acc, raw.t)) { renderStats(); return; } }
   else Object.assign(KF, {lat: raw.lat, lon: raw.lon, t: raw.t});
   S.fix = {lat: KF.lat, lon: KF.lon, acc: raw.acc, t: raw.t};
@@ -234,7 +245,7 @@ function onFix(pos) {
   renderStats(); updateDist();
 }
 function onGeoErr(e) {
-  if (e.code === 1) { S.gps = 'denied'; stopGPS(); banner('Location is blocked for this site. Allow it in your browser settings, then tap the locate button.'); if (S.rec) pauseRec(true); }
+  if (e.code === 1) { S.gps = 'denied'; stopGPS(); banner('geoBlocked'); if (S.rec) pauseRec(true); }
   else if (!S.fix) S.gps = 'err';
   renderStats();
 }
@@ -265,9 +276,9 @@ async function startRec() {
   startGPS(); wake(true);
   if (S.fix && Date.now() - S.fix.t < 5000) addPoint(S.fix);
   render();
-  toast(resumed ? 'Tracking resumed.' : 'Tracking. Keep the screen on: the browser stops GPS when the phone locks.');
+  toast(t(resumed ? 'trackResumed' : 'trackStarted'));
 }
-async function pauseRec(quiet) { if (!S.rec) return; S.rec = false; S.dirty = true; await flush(); wake(false); render(); if (!quiet) toast('Tracking paused.'); }
+async function pauseRec(quiet) { if (!S.rec) return; S.rec = false; S.dirty = true; await flush(); wake(false); render(); if (!quiet) toast(t('trackPaused')); }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { if (S.rec) { S.brk = true; S.dirty = true; flush(); } }
   else { if (S.rec) wake(true); if (S.gps === 'ok' && watchId == null) startGPS(); }
@@ -279,44 +290,44 @@ setInterval(() => { if (S.fix && Date.now() - S.fix.t > 20000 && me._icon) me._i
 function render() { renderTop(); renderStats(); renderCtrls(); renderBar(); renderSide(); drawTrack(); drawOthers(); drawFinds(); document.body.classList.toggle('picking', !!S.pick); renderPick(); }
 function renderTop() {
   const sel = $('#huntSel'), hs = hunts(), h = curHunt();
-  sel.innerHTML = hs.length ? hs.map(x => `<option value="${esc(x.id)}"${h && x.id === h.id ? ' selected' : ''}>${esc(x.name || 'Untitled hunt')} · ${esc(fmtDate(x.date || x.created))}</option>`).join('') : `<option value="">${S.loaded ? 'No hunts yet' : 'Loading'}</option>`;
+  sel.innerHTML = hs.length ? hs.map(x => `<option value="${esc(x.id)}"${h && x.id === h.id ? ' selected' : ''}>${esc(x.name || t('untitled'))} · ${esc(fmtDate(x.date || x.created))}</option>`).join('') : `<option value="">${T(S.loaded ? 'noHunts' : 'loading')}</option>`;
   sel.disabled = !hs.length;
   $('#menuBtn').innerHTML = ic('more', 18);
 }
 function renderStats() {
   const el = $('#stats'), h = curHunt(), tr = h && h.track || [];
   const live = S.rec && S.recId === (h && h.id), poor = S.gps === 'ok' && S.fix && S.fix.acc > S.set.maxAcc;
-  const st = live ? (poor ? '<span class="rec poor">Tracking, weak GPS</span>' : '<span class="rec on">Tracking</span>') : `<span class="rec">${tr.length ? 'Paused' : 'Not tracking'}</span>`;
-  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS ±${fmtAcc(S.fix.acc)} m${accQual(S.fix.acc)}</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${{off: 'GPS off', wait: 'Finding GPS', denied: 'GPS blocked', err: 'No GPS fix'}[S.gps] || ''}</span>`;
+  const st = live ? (poor ? `<span class="rec poor">${T('trackingWeak')}</span>` : `<span class="rec on">${T('tracking')}</span>`) : `<span class="rec">${T(tr.length ? 'paused' : 'notTracking')}</span>`;
+  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS ±${fmtAcc(S.fix.acc)} ${T('u_m')}${esc(accQual(S.fix.acc))}</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${T({off: 'gpsOff', wait: 'gpsWait', denied: 'gpsBlocked', err: 'gpsNoFix'}[S.gps] || 'gpsOff')}</span>`;
   const cc = (l, v) => `<div class="cc"><p class="cap">${l}</p><span class="v">${esc(v[0])}${v[1] ? `<small>${esc(v[1])}</small>` : ''}</span></div>`;
   let body = '';
   if (h) {
     const fs = findsOf(h.id), near = othersNear(h);
-    body += cc('Walked', tr.length > 1 ? fmtDist(trackDist(tr)) : ['—', '']);
-    if (tr.length > 1) { const cv = coverStats(h, near, S.set.sweep); body += cc('Covered', fmtArea(cv.mine)); if (near.length) body += cc('New ground', fmtArea(cv.fresh)); }
-    body += cc('Finds', [String(fs.length), '']);
-    const dur = trackDur(tr); if (dur > 60) body += cc('Time', fmtDur(dur));
+    body += cc(T('walked'), tr.length > 1 ? fmtDist(trackDist(tr)) : ['—', '']);
+    if (tr.length > 1) { const cv = coverStats(h, near, S.set.sweep); body += cc(T('covered'), fmtArea(cv.mine)); if (near.length) body += cc(T('newGround'), fmtArea(cv.fresh)); }
+    body += cc(T('finds'), [String(fs.length), '']);
+    const dur = trackDur(tr); if (dur > 60) body += cc(T('time'), fmtDur(dur));
   }
   el.innerHTML = `<div class="srow">${st}${gps}</div>${body}`;
 }
 function renderCtrls() {
-  $('#ctrls').innerHTML = `<button class="btn${S.follow && S.gps === 'ok' ? ' on' : ''}" data-act="locate" aria-label="Follow my position" title="Follow my position (L)">${ic('locate', 18)}</button>
-    <button class="btn" data-act="layer" aria-label="Switch to ${S.layer === 'sat' ? 'map' : 'satellite'}" title="Satellite or map">${ic('layers', 18)}</button>
-    <button class="btn${S.band ? ' on' : ''}" data-act="band" aria-pressed="${S.band}" aria-label="Coverage bands" title="Coverage bands (B)">${ic('brush', 18)}</button>
-    <button class="btn${S.others ? ' on' : ''}" data-act="others" aria-pressed="${S.others}" aria-label="Other hunts" title="Other hunts (H)">${ic('history', 18)}</button>
-    <button class="btn" data-act="fit" aria-label="Fit hunt" title="Fit hunt (F)">${ic('fit', 18)}</button>`;
+  $('#ctrls').innerHTML = `<button class="btn${S.follow && S.gps === 'ok' ? ' on' : ''}" data-act="locate" aria-label="${T('follow')}" title="${T('follow')} (L)">${ic('locate', 18)}</button>
+    <button class="btn" data-act="layer" aria-label="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}" title="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}">${ic('layers', 18)}</button>
+    <button class="btn${S.band ? ' on' : ''}" data-act="band" aria-pressed="${S.band}" aria-label="${T('bands')}" title="${T('bands')} (B)">${ic('brush', 18)}</button>
+    <button class="btn${S.others ? ' on' : ''}" data-act="others" aria-pressed="${S.others}" aria-label="${T('others')}" title="${T('others')} (H)">${ic('history', 18)}</button>
+    <button class="btn" data-act="fit" aria-label="${T('fit')}" title="${T('fit')} (F)">${ic('fit', 18)}</button>`;
 }
 function renderBar() {
   const h = curHunt(), live = S.rec && S.recId === (h && h.id), n = h ? findsOf(h.id).length : 0;
-  $('#bar').innerHTML = `<button class="btn ${live ? 'sec' : 'out'} grow" data-act="rec">${ic(live ? 'pause' : 'play')} ${live ? 'Pause' : h && h.track && h.track.length ? 'Resume tracking' : 'Start tracking'}</button>
-    <button class="btn pri grow" data-act="log">${ic('camera')} Log find${coarse ? '' : ' <kbd>N</kbd>'}</button>
-    <button class="btn out sq lg listb" data-act="sheet" aria-label="Finds list, ${n}" title="Finds">${ic('list')}</button>`;
+  $('#bar').innerHTML = `<button class="btn ${live ? 'sec' : 'out'} grow" data-act="rec">${ic(live ? 'pause' : 'play')} ${T(live ? 'pause' : h && h.track && h.track.length ? 'resume' : 'start')}</button>
+    <button class="btn pri grow" data-act="log">${ic('camera')} ${T('logFind')}${coarse ? '' : ' <kbd>N</kbd>'}</button>
+    <button class="btn out sq lg listb" data-act="sheet" aria-label="${T('findsList')}, ${n}" title="${T('finds')}">${ic('list')}</button>`;
   const lb = $('.listb'); if (lb && n) lb.insertAdjacentHTML('beforeend', `<span class="mono" style="font-size:11px">${n}</span>`), lb.classList.remove('sq'), lb.style.padding = '0 10px';
 }
 function renderPick() {
   if (!S.pick) { $('#pickbar').innerHTML = ''; return; }
   const f = S.finds.get(S.pick.id), i = f ? findsOf(f.hunt).findIndex(x => x.id === f.id) : -1;
-  $('#pickbar').innerHTML = `<p>Move the map so the crosshair sits where find ${pad(i + 1)} came out of the ground.</p><button class="btn gh" data-act="cancelpick">Cancel</button><button class="btn pri" data-act="setpick">Set here</button>`;
+  $('#pickbar').innerHTML = `<p>${T('pickMsg', {n: pad(i + 1)})}</p><button class="btn gh" data-act="cancelpick">${T('cancel')}</button><button class="btn pri" data-act="setpick">${T('setHere')}</button>`;
 }
 function renderSide() {
   const el = $('#side'), h = curHunt();
@@ -324,37 +335,37 @@ function renderSide() {
   if (S.view === 'detail' && S.sel && S.finds.has(S.sel)) { renderDetail(el); return; }
   S.view = 'list';
   const fs = h ? findsOf(h.id) : [];
-  const head = `<div class="grab"></div><div class="sh"><p class="cap">Finds · ${fs.length}</p><button class="btn gh sq sm closeb" data-act="sheet" aria-label="Close list">${ic('x')}</button></div>`;
-  if (!S.loaded) { el.innerHTML = head + `<div class="empty">${MARK(28)}<p>Loading your finds</p></div>`; return; }
-  if (!h) { el.innerHTML = head + `<div class="empty"><h3 class="disp">No hunts yet</h3><p>Tap Start tracking when you're on site. The coverage band shows where your coil has been, and Log find drops a numbered marker where you stand.</p></div>`; return; }
-  if (!fs.length) { el.innerHTML = head + `<div class="empty"><h3 class="disp">Nothing dug yet</h3><p>Log a find with a photo. It's placed at your GPS position, or from the photo, the track, or the map.</p></div>`; return; }
+  const head = `<div class="grab"></div><div class="sh"><p class="cap">${T('finds')} · ${fs.length}</p><button class="btn gh sq sm closeb" data-act="sheet" aria-label="${T('closeList')}">${ic('x')}</button></div>`;
+  if (!S.loaded) { el.innerHTML = head + `<div class="empty">${MARK(28)}<p>${T('loadingFinds')}</p></div>`; return; }
+  if (!h) { el.innerHTML = head + `<div class="empty"><h3 class="disp">${T('noHunts')}</h3><p>${T('noHuntsBody')}</p></div>`; return; }
+  if (!fs.length) { el.innerHTML = head + `<div class="empty"><h3 class="disp">${T('emptyTitle')}</h3><p>${T('emptyBody')}</p></div>`; return; }
   el.innerHTML = head + '<ol class="spine">' + fs.map((f, i) => {
     const on = f.id === S.sel, bits = [fmtTime(f.at)];
-    if (Number.isFinite(f.depth)) bits.push(f.depth + ' cm'); if (Number.isFinite(f.vdi)) bits.push('ID ' + f.vdi);
+    if (Number.isFinite(f.depth)) bits.push(f.depth + ' ' + t('u_cm')); if (Number.isFinite(f.vdi)) bits.push(t('idShort', {v: f.vdi}));
     const ph = Array.isArray(f.photos) && f.photos[0];
-    return `<li><button class="fi${on ? ' on' : ''}" data-act="sel" data-id="${esc(f.id)}"><span class="node${on ? ' lit' : ''}${hasLoc(f) ? '' : ' un'}">${pad(i + 1)}</span><span class="fb"><span class="ft"><b>${esc(f.title)}</b><span class="tag">${catKey(f.cat)}</span></span><span class="fm">${esc(bits.join(' · '))}</span>${hasLoc(f) ? '' : '<span class="pip">No location</span>'}</span>${ph ? `<img class="thumb" data-pid="${esc(ph.t)}" alt="">` : '<span></span>'}</button></li>`;
+    return `<li><button class="fi${on ? ' on' : ''}" data-act="sel" data-id="${esc(f.id)}"><span class="node${on ? ' lit' : ''}${hasLoc(f) ? '' : ' un'}">${pad(i + 1)}</span><span class="fb"><span class="ft"><b>${esc(f.title)}</b><span class="tag">${esc(catLabel(f.cat))}</span></span><span class="fm">${esc(bits.join(' · '))}</span>${hasLoc(f) ? '' : `<span class="pip">${T('noLocation')}</span>`}</span>${ph ? `<img class="thumb" data-pid="${esc(ph.t)}" alt="">` : '<span></span>'}</button></li>`;
   }).join('') + '</ol>';
   hydrate(el);
 }
 function renderDetail(el) {
   const f0 = S.finds.get(S.sel), fs = findsOf(f0.hunt), i = fs.findIndex(x => x.id === S.sel), f = fs[i], h = S.hunts.get(f.hunt), photos = Array.isArray(f.photos) ? f.photos : [];
   const ll = hasLoc(f) ? `${f.lat.toFixed(6)},${f.lon.toFixed(6)}` : '';
-  el.innerHTML = `<div class="grab"></div><div class="dti"><div class="dh"><div class="dn">${pad(i + 1)}</div><div><p class="cap">Find · ${esc(fmtDate(f.at))}, ${esc(fmtTime(f.at))}</p><h2 class="disp">${esc(f.title)}</h2></div><button class="btn gh sq" data-act="back" aria-label="Back to list">${ic('x')}</button></div>
-    ${photos.length ? `<div class="gal" id="gal" tabindex="0" aria-label="Photos">${photos.map((p, j) => `<button data-act="lb" data-lbpid="${esc(p.f || p.t)}" aria-label="Open photo ${j + 1}"><img data-pid="${esc(p.f || p.t)}" alt="Photo ${j + 1}"></button>`).join('')}</div>${photos.length > 1 ? `<div class="gnav"><span class="hint">${photos.length} photos</span><button class="btn gh sq sm" data-act="gprev" aria-label="Previous photo">${ic('left')}</button><button class="btn gh sq sm" data-act="gnext" aria-label="Next photo">${ic('right')}</button></div>` : ''}` : ''}
-    <dl class="meta"><dt>Category</dt><dd><span class="tag">${catKey(f.cat)}</span>${esc(catLabel(f.cat))}</dd>
-      <dt>Depth</dt><dd class="mono">${Number.isFinite(f.depth) ? esc(f.depth) + ' cm' : '—'}</dd>
-      <dt>Signal ID</dt><dd class="mono">${Number.isFinite(f.vdi) ? esc(f.vdi) : '—'}</dd>
-      <dt>Location</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC[f.src] || '')}${Number.isFinite(f.acc) ? ' ±' + fmtAcc(f.acc) + ' m' : ''}</span>` : '<span class="pip">No location</span>'}</dd>
-      ${hasLoc(f) ? '<dt>From you</dt><dd class="mono" id="dist">—</dd>' : ''}
-      <dt>Hunt</dt><dd>${esc(h ? h.name : '')}</dd></dl>
+  el.innerHTML = `<div class="grab"></div><div class="dti"><div class="dh"><div class="dn">${pad(i + 1)}</div><div><p class="cap">${T('find')} · ${esc(fmtDate(f.at))}, ${esc(fmtTime(f.at))}</p><h2 class="disp">${esc(f.title)}</h2></div><button class="btn gh sq" data-act="back" aria-label="${T('back')}">${ic('x')}</button></div>
+    ${photos.length ? `<div class="gal" id="gal" tabindex="0" aria-label="${T('photosAria')}">${photos.map((p, j) => `<button data-act="lb" data-lbpid="${esc(p.f || p.t)}" aria-label="${T('openPhoto', {n: j + 1})}"><img data-pid="${esc(p.f || p.t)}" alt="${T('photoN', {n: j + 1})}"></button>`).join('')}</div>${photos.length > 1 ? `<div class="gnav"><span class="hint">${T('photosN', {n: photos.length})}</span><button class="btn gh sq sm" data-act="gprev" aria-label="${T('prevPhoto')}">${ic('left')}</button><button class="btn gh sq sm" data-act="gnext" aria-label="${T('nextPhoto')}">${ic('right')}</button></div>` : ''}` : ''}
+    <dl class="meta"><dt>${T('category')}</dt><dd>${esc(catLabel(f.cat))}</dd>
+      <dt>${T('depth')}</dt><dd class="mono">${Number.isFinite(f.depth) ? esc(f.depth) + ' ' + T('u_cm') : '—'}</dd>
+      <dt>${T('signalId')}</dt><dd class="mono">${Number.isFinite(f.vdi) ? esc(f.vdi) : '—'}</dd>
+      <dt>${T('location')}</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC(f.src))}${Number.isFinite(f.acc) ? ' ±' + esc(fmtAcc(f.acc)) + ' ' + T('u_m') : ''}</span>` : `<span class="pip">${T('noLocation')}</span>`}</dd>
+      ${hasLoc(f) ? `<dt>${T('fromYou')}</dt><dd class="mono" id="dist">—</dd>` : ''}
+      <dt>${T('hunt')}</dt><dd>${esc(h ? h.name : '')}</dd></dl>
     ${f.notes ? `<p class="notes">${esc(f.notes)}</p>` : ''}
-    <div class="links">${ll ? `<button class="btn out sm" data-act="showmap">${ic('cross', 14)} Show on map</button><a class="btn out sm" href="https://www.google.com/maps/search/?api=1&amp;query=${ll}" target="_blank" rel="noopener">${ic('ext', 14)} Google Maps</a>` : ''}</div>
-    <div class="acts"><button class="btn sec" data-act="edit">${ic('pencil', 14)} Edit</button><button class="btn out" data-act="pick">${ic('cross', 14)} ${hasLoc(f) ? 'Move on map' : 'Place on map'}</button><span class="sp"></span><button class="btn gh" data-act="delfind" style="color:var(--danger)">${ic('trash', 14)} Delete</button></div></div>`;
+    <div class="links">${ll ? `<button class="btn out sm" data-act="showmap">${ic('cross', 14)} ${T('showOnMap')}</button><a class="btn out sm" href="https://www.google.com/maps/search/?api=1&amp;query=${ll}" target="_blank" rel="noopener">${ic('ext', 14)} Google Maps</a>` : ''}</div>
+    <div class="acts"><button class="btn sec" data-act="edit">${ic('pencil', 14)} ${T('edit')}</button><button class="btn out" data-act="pick">${ic('cross', 14)} ${T(hasLoc(f) ? 'moveOnMap' : 'placeOnMap')}</button><span class="sp"></span><button class="btn gh" data-act="delfind" style="color:var(--danger)">${ic('trash', 14)} ${T('del')}</button></div></div>`;
   hydrate(el); updateDist();
 }
 function updateDist() {
   const d = $('#dist'), f = S.sel && S.finds.get(S.sel); if (!d || !hasLoc(f)) return;
-  if (!S.fix) { d.textContent = 'No GPS fix'; return; }
+  if (!S.fix) { d.textContent = t('gpsNoFix'); return; }
   const a = [S.fix.lat, S.fix.lon], b = [f.lat, f.lon]; d.textContent = `${fmtDist(hav(a, b)).join(' ')} ${compass(bearing(a, b))}`;
 }
 function select(id) {
@@ -373,26 +384,28 @@ function openModal(html, opts) {
 }
 function closeModal() { const p = M && M.prev; modal.hidden = true; modal.innerHTML = ''; M = null; if (p && p.focus && document.contains(p)) p.focus(); }
 function confirmDlg(title, body, ok) {
-  return new Promise(res => openModal(`<form><div class="dlh"><h2 id="mt" class="dt disp">${esc(title)}</h2></div><div class="dlb"><p class="muted" style="margin:0;font-size:14px;line-height:20px">${esc(body)}</p></div><div class="dlf"><button type="button" class="btn gh" data-act="mcancel">Cancel</button><button type="submit" class="btn dan">${esc(ok)}</button></div></form>`,
+  return new Promise(res => openModal(`<form><div class="dlh"><h2 id="mt" class="dt disp">${esc(title)}</h2></div><div class="dlb"><p class="muted" style="margin:0;font-size:14px;line-height:20px">${esc(body)}</p></div><div class="dlf"><button type="button" class="btn gh" data-act="mcancel">${T('cancel')}</button><button type="submit" class="btn dan">${esc(ok)}</button></div></form>`,
     {onOk: () => { closeModal(); res(true); }, onCancel: () => { closeModal(); res(false); }}));
 }
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openMenu() {
   const m = $('#menu'), b = $('#menuBtn'), h = curHunt(), r = b.getBoundingClientRect();
-  const it = (act, icn, label, cls = '') => `<button class="mi ${cls}" role="menuitem" data-act="${act}">${ic(icn)}${label}</button>`;
-  m.innerHTML = it('newhunt', 'plus', 'New hunt') + (h ? it('rename', 'pencil', 'Rename hunt') : '') + '<div class="msep"></div>'
-    + (h ? it('gpx', 'route', 'Import GPX track') + it('expgpx', 'download', 'Export GPX') + it('csv', 'download', 'Export finds CSV') + '<div class="msep"></div>' : '')
-    + it('backup', 'download', 'Back up all data') + it('restore', 'upload', 'Restore a backup') + it('settings', 'sliders', 'Settings')
-    + (installEvt ? it('install', 'phone', 'Install app') : '') + (h ? '<div class="msep"></div>' + it('delhunt', 'trash', 'Delete hunt', 'dng') : '');
-  m.hidden = false; m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
+  const it = (act, icn, label, cls = '') => `<button class="mi ${cls}" role="menuitem" data-act="${act}">${ic(icn)}${T(label)}</button>`;
+  const langs = `<div class="langs" role="group" aria-label="${T('language')}">${LANGS.map(([k, l]) => `<button class="lgb${k === LANG ? ' on' : ''}" data-act="lang" data-l="${k}" lang="${k}" aria-pressed="${k === LANG}">${l}</button>`).join('')}</div><div class="msep"></div>`;
+  m.innerHTML = langs + it('newhunt', 'plus', 'newHunt') + (h ? it('rename', 'pencil', 'renameHunt') : '') + '<div class="msep"></div>'
+    + (h ? it('gpx', 'route', 'importGpx') + it('expgpx', 'download', 'exportGpx') + it('csv', 'download', 'exportCsv') + '<div class="msep"></div>' : '')
+    + it('backup', 'download', 'backup') + it('restore', 'upload', 'restore') + it('settings', 'sliders', 'settings')
+    + (installEvt ? it('install', 'phone', 'install') : '') + (h ? '<div class="msep"></div>' + it('delhunt', 'trash', 'deleteHunt', 'dng') : '');
+  m.hidden = false; m.style.top = (r.bottom + 6) + 'px';
+  if (document.documentElement.dir === 'rtl') { m.style.left = Math.max(8, r.left) + 'px'; m.style.right = 'auto'; } else { m.style.right = Math.max(8, innerWidth - r.right) + 'px'; m.style.left = 'auto'; }
   b.setAttribute('aria-expanded', 'true'); const f = m.querySelector('.mi'); if (f && !coarse) f.focus();
 }
 function closeMenu() { $('#menu').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false'); }
 function huntDlg(h) {
-  openModal(`<form><div class="dlh"><p class="cap">${h ? 'Rename' : 'New'}</p><h2 id="mt" class="dt disp">${h ? 'Edit hunt' : 'Start a hunt'}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="Close">${ic('x')}</button></div>
-    <div class="dlb"><label class="fld"><span>Name</span><input class="inp" id="hName" maxlength="80" autofocus value="${esc(h ? h.name : defaultName())}" placeholder="Beach below the old pier"></label><label class="fld"><span>Date</span><input class="inp" type="date" id="hDate" value="${toLocalInput(h ? h.date : Date.now()).slice(0, 10)}"></label></div>
-    <div class="dlf"><button type="button" class="btn gh" data-act="mcancel">Cancel</button><button type="submit" class="btn pri">${h ? 'Save' : 'Start hunt'}</button></div></form>`,
+  openModal(`<form><div class="dlh"><p class="cap">${T(h ? 'rename' : 'new')}</p><h2 id="mt" class="dt disp">${T(h ? 'editHunt' : 'startAHunt')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
+    <div class="dlb"><label class="fld"><span>${T('name')}</span><input class="inp" id="hName" maxlength="80" autofocus value="${esc(h ? h.name : defaultName())}" placeholder="${T('namePh')}"></label><label class="fld"><span>${T('date')}</span><input class="inp" type="date" id="hDate" value="${toLocalInput(h ? h.date : Date.now()).slice(0, 10)}"></label></div>
+    <div class="dlf"><button type="button" class="btn gh" data-act="mcancel">${T('cancel')}</button><button type="submit" class="btn pri">${T(h ? 'save' : 'startHunt')}</button></div></form>`,
     {onOk: async () => {
       const name = $('#hName').value.trim() || defaultName(), dv = $('#hDate').value, date = dv ? new Date(dv + 'T12:00').getTime() : Date.now();
       try {
@@ -404,39 +417,39 @@ function huntDlg(h) {
 }
 function settingsDlg() {
   const s = S.set;
-  openModal(`<form><div class="dlh"><p class="cap">Settings</p><h2 id="mt" class="dt disp">Tracking and coverage</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="Close">${ic('x')}</button></div>
+  openModal(`<form><div class="dlh"><p class="cap">${T('settings')}</p><h2 id="mt" class="dt disp">${T('settingsTitle')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
     <div class="dlb"><div class="g2">
-      <label class="fld"><span>Sweep width</span><select class="inp" id="sSweep">${SWEEPS.map(v => `<option value="${v}"${v === s.sweep ? ' selected' : ''}>${v} m</option>`).join('')}</select></label>
-      <label class="fld"><span>Ignore GPS worse than</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>±${v} m${v < 1 ? ' (RTK)' : ''}</option>`).join('')}</select></label></div>
-      <p class="hint">Sweep width is the width of your swing, not the coil. It sets how wide the coverage band is.</p>
-      <label class="chk"><input type="checkbox" id="sSmooth"${s.smooth ? ' checked' : ''}> Smooth GPS jumps</label>
-      <p class="hint">Filters out position jumps that are faster than walking and steadies the track. Leave it on, also with an external receiver.</p>
-      <label class="chk"><input type="checkbox" id="sWake"${s.wake ? ' checked' : ''}> Keep the screen on while tracking</label>
-      <details class="rcv"><summary>Use an external GNSS receiver for sub-meter or centimeter accuracy</summary>
-        <p>Pair a Bluetooth GNSS receiver with the phone. Once the phone uses it as its location source, Groundtruth picks it up with no setup here.</p>
-        <p><b>iPhone:</b> use an MFi-certified receiver whose app feeds iOS Location Services, such as Bad Elf Flex. Non-MFi boards (ArduSimple, SparkFun) can't feed iPhone apps.</p>
-        <p><b>Android:</b> any Bluetooth receiver that outputs NMEA, plus a mock location app such as GNSS Master, Bluetooth GNSS or Lefebure NTRIP Client. Pick it under Developer options → Select mock location app. The same app connects to an RTK correction service (NTRIP).</p>
-        <p>Then set "Ignore GPS worse than" to ±1 m, or ±0.5 m to record only RTK-fixed points.</p></details>
+      <label class="fld"><span>${T('sweep')}</span><select class="inp" id="sSweep">${SWEEPS.map(v => `<option value="${v}"${v === s.sweep ? ' selected' : ''}>${nf(v, v % 1 ? 2 : 0)} ${T('u_m')}</option>`).join('')}</select></label>
+      <label class="fld"><span>${T('ignoreAcc')}</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>±${nf(v, v % 1 ? 1 : 0)} ${T('u_m')}${v < 1 ? ' (RTK)' : ''}</option>`).join('')}</select></label></div>
+      <p class="hint">${T('sweepHint')}</p>
+      <label class="chk"><input type="checkbox" id="sSmooth"${s.smooth ? ' checked' : ''}> ${T('smooth')}</label>
+      <p class="hint">${T('smoothHint')}</p>
+      <label class="chk"><input type="checkbox" id="sWake"${s.wake ? ' checked' : ''}> ${T('wake')}</label>
+      <details class="rcv"><summary>${T('rcvTitle')}</summary>
+        <p>${T('rcvIntro')}</p>
+        <p><b>iPhone:</b> ${T('rcvIphone')}</p>
+        <p><b>Android:</b> ${T('rcvAndroid')}</p>
+        <p>${T('rcvThen')}</p></details>
       <p class="hint" id="sStore"></p></div>
-    <div class="dlf"><button type="button" class="btn gh" data-act="mcancel">Cancel</button><button type="submit" class="btn pri">Save</button></div></form>`,
+    <div class="dlf"><button type="button" class="btn gh" data-act="mcancel">${T('cancel')}</button><button type="submit" class="btn pri">${T('save')}</button></div></form>`,
     {onOk: () => {
       const sm = $('#sSmooth').checked; if (sm !== S.set.smooth) kfReset();
       S.set = {sweep: +$('#sSweep').value || 1, maxAcc: +$('#sAcc').value || 20, wake: $('#sWake').checked, smooth: sm}; LS.set('settings', S.set);
       if (S.rec) wake(S.set.wake); closeModal(); render();
     }});
-  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#sStore'); if (el) el.textContent = `Stored on this device: ${(e.usage / 1048576).toFixed(1)} MB. Back up from the menu now and then.`; }).catch(() => {});
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#sStore'); if (el) el.textContent = t('storage', {mb: nf(e.usage / 1048576, 1)}); }).catch(() => {});
 }
 
 /* ---------- find form ---------- */
 let F = null;
 function locOptions() {
   const h = F.huntId && S.hunts.get(F.huntId), at = fromLocalInput($('#fAt') ? $('#fAt').value : '') || Date.now(), o = F.orig, opts = [];
-  if (o && hasLoc(o)) opts.push(['keep', `Keep: ${fmtLL(o)}`]);
+  if (o && hasLoc(o)) opts.push(['keep', t('locKeep', {ll: fmtLL(o)})]);
   const fresh = S.fix && Date.now() - S.fix.t < 60000, av = avgResult(F.avg);
   if (fresh || av) opts.push(['gps', gpsLabel(av)]);
-  if (F.photoLoc) opts.push(['photo', `From photo · ${fmtLL(F.photoLoc)}`]);
-  if (h && onTrack(h.track, at)) opts.push(['track', `From track at ${fmtTime(at)}`]);
-  opts.push(['manual', 'Enter coordinates'], ['map', 'Place on the map after saving'], ['none', 'No location']);
+  if (F.photoLoc) opts.push(['photo', t('locPhoto', {ll: fmtLL(F.photoLoc)})]);
+  if (h && onTrack(h.track, at)) opts.push(['track', t('locTrack', {time: fmtTime(at)})]);
+  opts.push(['manual', t('locManual')], ['map', t('locMap')], ['none', t('locNone')]);
   let def = F.mode && opts.some(x => x[0] === F.mode) ? F.mode : null;
   if (!def) {
     const late = Math.abs(at - Date.now()) > 15 * 60000;
@@ -455,7 +468,7 @@ function avgResult(samples) {
   const acc = Math.max(Math.sqrt(1 / sw) * Math.sqrt(use.length / nEff), accs[0] * 0.35);
   return {lat: la / sw, lon: lo / sw, acc, n: use.length, dur};
 }
-const gpsLabel = av => av && av.n > 1 ? `Here · averaged ${av.n} fixes ±${fmtAcc(av.acc)} m` : `Here now · GPS ±${fmtAcc(S.fix ? S.fix.acc : 0)} m`;
+const gpsLabel = av => av && av.n > 1 ? t('locAvg', {n: av.n, acc: fmtAcc(av.acc), u: t('u_m')}) : t('locNow', {acc: fmtAcc(S.fix ? S.fix.acc : 0), u: t('u_m')});
 function updateAvg() {
   const sel = $('#fLocMode'); if (!F || !sel) return;
   const o = sel.querySelector('option[value=gps]');
@@ -463,7 +476,7 @@ function updateAvg() {
   o.textContent = gpsLabel(avgResult(F.avg));
   if (sel.value === 'gps') $('#locHint').textContent = avgHint();
 }
-const avgHint = () => F && F.avg && F.avg.length > 1 ? `Stay on the spot while you fill this in. Every few seconds of averaging tightens the fix (${Math.round((F.avg[F.avg.length - 1].t - F.avg[0].t) / 1000)} s so far).` : 'Stay on the spot while you fill this in. The position is averaged until you save.';
+const avgHint = () => F && F.avg && F.avg.length > 1 ? t('avgHint', {s: Math.round((F.avg[F.avg.length - 1].t - F.avg[0].t) / 1000)}) : t('avgHint0');
 function renderLoc() {
   if (!F || !$('#fLocMode')) return;
   const {opts, def} = locOptions(); const sel = $('#fLocMode');
@@ -471,36 +484,36 @@ function renderLoc() {
   $('#fLocWrap').hidden = def !== 'manual';
   const c = parseCoords($('#fLoc').value), v = $('#fLoc').value.trim();
   $('#locHint').className = 'hint' + (def === 'manual' && v && !c ? ' warn' : '');
-  $('#locHint').textContent = def === 'manual' ? (v && !c ? 'Not coordinates. Use "lat, lon" in decimal degrees, or paste a maps link.' : '') : def === 'map' ? "After saving, move the map under the crosshair and tap Set here." : def === 'gps' && F.avg ? avgHint() : '';
-  $('#atHint').textContent = F.photoTime ? 'Time taken from the photo.' : '';
+  $('#locHint').textContent = def === 'manual' ? (v && !c ? t('notCoords') : '') : def === 'map' ? t('placeHint') : def === 'gps' && F.avg ? avgHint() : '';
+  $('#atHint').textContent = F.photoTime ? t('timeFromPhoto') : '';
 }
 function openFind(id) {
   closeMenu();
   const o = id ? S.finds.get(id) : null, h = o ? S.hunts.get(o.hunt) : curHunt(), n = o ? findsOf(o.hunt).findIndex(x => x.id === id) + 1 : 0;
   F = {id, orig: o, huntId: o ? o.hunt : h && h.id, photos: o && Array.isArray(o.photos) ? o.photos.slice() : [], added: [], removed: [], tmp: [], photoLoc: null, photoTime: false, timeTouched: !!o, mode: null, avg: watchId != null ? (S.raw && Date.now() - S.raw.t < 3000 ? [S.raw] : []) : null, avgStart: Date.now()};
   const loc = o && hasLoc(o) ? `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}` : '';
-  openModal(`<form><div class="dlh"><p class="cap">${o ? 'Find ' + pad(n) : 'New find'}${h ? ' · ' + esc(h.name) : ''}</p><h2 id="mt" class="dt disp">${o ? 'Edit find' : 'Log a find'}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="Close">${ic('x')}</button></div>
+  openModal(`<form><div class="dlh"><p class="cap">${o ? T('findN', {n: pad(n)}) : T('newFind')}${h ? ' · ' + esc(h.name) : ''}</p><h2 id="mt" class="dt disp">${T(o ? 'editFind' : 'logAFind')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
     <div class="dlb"><div class="tiles" id="tiles"></div>
     <div class="g2">
-      <label class="fld s2"><span>What is it</span><input class="inp" id="fTitle" maxlength="120" placeholder="1943 penny, silver ring, musket ball" value="${esc(o ? o.title : '')}"></label>
-      <label class="fld"><span>Category</span><select class="inp" id="fCat">${CATS.map(c => `<option value="${c[0]}"${(o ? catKey(o.cat) : 'coin') === c[0] ? ' selected' : ''}>${c[1]}</option>`).join('')}</select></label>
-      <div class="fld"><label class="fld"><span>Found at</span><input class="inp" type="datetime-local" id="fAt" value="${toLocalInput(o ? o.at : Date.now())}"></label><p class="hint" id="atHint"></p></div>
-      <label class="fld"><span>Depth (cm)</span><input class="inp" type="number" inputmode="decimal" min="0" max="500" step="any" id="fDepth" value="${o && Number.isFinite(o.depth) ? esc(o.depth) : ''}"></label>
-      <label class="fld"><span>Signal ID</span><input class="inp" type="number" inputmode="numeric" min="-99" max="999" step="any" id="fVdi" placeholder="Target ID on the detector" value="${o && Number.isFinite(o.vdi) ? esc(o.vdi) : ''}"></label>
-      <div class="fld s2"><label class="fld"><span>Location</span><select class="inp" id="fLocMode"></select></label><div id="fLocWrap" hidden><input class="inp mono" id="fLoc" placeholder="32.085310, 34.781770 or a maps link" value="${esc(loc)}" autocomplete="off" aria-label="Coordinates"></div><p class="hint" id="locHint"></p></div>
-      <label class="fld s2"><span>Notes</span><textarea class="inp" id="fNotes" rows="3" maxlength="2000" placeholder="Soil, signal tone, condition, who was with you">${esc(o ? o.notes : '')}</textarea></label>
+      <label class="fld s2"><span>${T('whatIsIt')}</span><input class="inp" id="fTitle" maxlength="120" placeholder="${T('titlePh')}" value="${esc(o ? o.title : '')}"></label>
+      <label class="fld"><span>${T('category')}</span><select class="inp" id="fCat">${CATS.map(c => `<option value="${c[0]}"${(o ? catKey(o.cat) : 'coin') === c[0] ? ' selected' : ''}>${T('cat_' + c[0])}</option>`).join('')}</select></label>
+      <div class="fld"><label class="fld"><span>${T('foundAt')}</span><input class="inp" type="datetime-local" id="fAt" value="${toLocalInput(o ? o.at : Date.now())}"></label><p class="hint" id="atHint"></p></div>
+      <label class="fld"><span>${T('depthCm')}</span><input class="inp" type="number" inputmode="decimal" min="0" max="500" step="any" id="fDepth" value="${o && Number.isFinite(o.depth) ? esc(o.depth) : ''}"></label>
+      <label class="fld"><span>${T('signalId')}</span><input class="inp" type="number" inputmode="numeric" min="-99" max="999" step="any" id="fVdi" placeholder="${T('vdiPh')}" value="${o && Number.isFinite(o.vdi) ? esc(o.vdi) : ''}"></label>
+      <div class="fld s2"><label class="fld"><span>${T('location')}</span><select class="inp" id="fLocMode"></select></label><div id="fLocWrap" hidden><input class="inp mono" id="fLoc" placeholder="${T('coordsPh')}" value="${esc(loc)}" autocomplete="off" dir="ltr" aria-label="${T('coords')}"></div><p class="hint" id="locHint"></p></div>
+      <label class="fld s2"><span>${T('notes')}</span><textarea class="inp" id="fNotes" rows="3" maxlength="2000" placeholder="${T('notesPh')}">${esc(o ? o.notes : '')}</textarea></label>
     </div></div>
-    <div class="dlf"><span class="hint" id="upHint"></span><button type="button" class="btn gh" data-act="mcancel">Cancel</button><button type="submit" class="btn pri" id="fSave">Save find${coarse ? '' : ' <kbd>⌘⏎</kbd>'}</button></div></form>`,
+    <div class="dlf"><span class="hint" id="upHint"></span><button type="button" class="btn gh" data-act="mcancel">${T('cancel')}</button><button type="submit" class="btn pri" id="fSave">${T('saveFind')}${coarse ? '' : ' <kbd>⌘⏎</kbd>'}</button></div></form>`,
     {onOk: saveFind, onCancel: () => { const f = F; F = null; closeModal(); for (const p of f.added) dropPhoto(p); }});
   renderTiles(); renderLoc();
 }
 function renderTiles() {
   const el = $('#tiles'); if (!el || !F) return;
-  el.innerHTML = F.photos.map((p, i) => `<div class="tile"><img data-pid="${esc(p.t)}" alt="Photo ${i + 1}"><button type="button" class="tx" data-act="rmphoto" data-i="${i}" aria-label="Remove photo ${i + 1}">${ic('x', 12)}</button></div>`).join('')
-    + F.tmp.map(() => `<div class="tile" aria-label="Processing photo">${MARK(24)}</div>`).join('')
-    + (coarse ? `<button type="button" class="tile add" data-act="cam">${ic('camera', 18)}<span>Take photo</span></button>` : '') + `<button type="button" class="tile add" data-act="pics">${ic('image', 18)}<span>${coarse ? 'From gallery' : 'Add photos'}</span></button>`;
+  el.innerHTML = F.photos.map((p, i) => `<div class="tile"><img data-pid="${esc(p.t)}" alt="${T('photoN', {n: i + 1})}"><button type="button" class="tx" data-act="rmphoto" data-i="${i}" aria-label="${T('removePhoto', {n: i + 1})}">${ic('x', 12)}</button></div>`).join('')
+    + F.tmp.map(() => `<div class="tile" aria-label="${T('processingPhoto')}">${MARK(24)}</div>`).join('')
+    + (coarse ? `<button type="button" class="tile add" data-act="cam">${ic('camera', 18)}<span>${T('takePhoto')}</span></button>` : '') + `<button type="button" class="tile add" data-act="pics">${ic('image', 18)}<span>${T(coarse ? 'fromGallery' : 'addPhotos')}</span></button>`;
   hydrate(el);
-  $('#fSave').disabled = F.tmp.length > 0; $('#upHint').textContent = F.tmp.length ? 'Processing photos' : '';
+  $('#fSave').disabled = F.tmp.length > 0; $('#upHint').textContent = F.tmp.length ? t('processingPhotos') : '';
 }
 async function shrink(file, max, q) {
   try {
@@ -524,7 +537,7 @@ async function addPhoto(file) {
     if (gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && !me2.photoLoc) me2.photoLoc = {lat: gps.latitude, lon: gps.longitude};
     const dt = meta && meta.DateTimeOriginal;
     if (dt instanceof Date && !isNaN(dt) && !me2.timeTouched && !me2.photoTime && Math.abs(dt.getTime() - Date.now()) > 5 * 60000) { me2.photoTime = true; $('#fAt').value = toLocalInput(dt.getTime()); }
-  } catch (e) { toast(`Couldn't add ${file.name}. Storage may be full.`); }
+  } catch (e) { toast(t('photoErr', {name: file.name})); }
   finally { me2.tmp = me2.tmp.filter(k => k !== key); if (F === me2) { renderTiles(); renderLoc(); } }
 }
 async function saveFind() {
@@ -539,7 +552,7 @@ async function saveFind() {
     else if (mode === 'gps') { const av = avgResult(F.avg); if (av && av.n > 1) loc = av; else if (S.fix) loc = S.fix; if (loc) { src = 'gps'; acc = +loc.acc.toFixed(loc.acc < 10 ? 2 : 0); } }
     else if (mode === 'photo' && F.photoLoc) { loc = F.photoLoc; src = 'photo'; }
     else if (mode === 'track') { loc = onTrack(h.track, when); src = loc ? 'track' : null; }
-    else if (mode === 'manual') { loc = parseCoords($('#fLoc').value); if (!loc) { btn.disabled = false; toast('Enter coordinates as "lat, lon", or pick another location option.'); return; } src = 'manual'; }
+    else if (mode === 'manual') { loc = parseCoords($('#fLoc').value); if (!loc) { btn.disabled = false; toast(t('coordsErr')); return; } src = 'manual'; }
     const f = {id: F.id || rid('f_'), hunt: h.id, title: $('#fTitle').value.trim() || catLabel(cat), cat, at: when, depth: num($('#fDepth').value), vdi: num($('#fVdi').value), notes: $('#fNotes').value.trim(),
       lat: loc ? +loc.lat.toFixed(7) : null, lon: loc ? +loc.lon.toFixed(7) : null, src, acc, photos: F.photos, created: o && o.created || Date.now()};
     await putFind(f); persist();
@@ -548,7 +561,7 @@ async function saveFind() {
     S.hunt = h.id; S.sel = f.id; S.view = 'detail';
     if (mode === 'map') { startPick(f.id); return; }
     S.sheet = !coarse || !isNew; render();
-    toast(isNew ? (loc ? `Find logged, ${SRC[src]}${acc ? ' ±' + acc + ' m' : ''}.` : 'Find logged without a location.') : 'Find updated.');
+    toast(isNew ? (loc ? t('findLogged', {src: SRC(src), acc: acc ? ' ±' + fmtAcc(acc) + ' ' + t('u_m') : ''}) : t('findLoggedNoLoc')) : t('findUpdated'));
   } catch (e) { btn.disabled = false; saveErr(); }
 }
 function startPick(id) {
@@ -561,7 +574,7 @@ function startPick(id) {
 async function setPick() {
   const f = S.finds.get(S.pick && S.pick.id); if (!f) return;
   const c = map.getCenter();
-  try { await putFind(Object.assign({}, f, {lat: +c.lat.toFixed(7), lon: +c.lng.toFixed(7), src: 'map', acc: null})); S.pick = null; S.sel = f.id; S.view = 'detail'; S.sheet = true; render(); toast('Find placed on the map.'); }
+  try { await putFind(Object.assign({}, f, {lat: +c.lat.toFixed(7), lon: +c.lng.toFixed(7), src: 'map', acc: null})); S.pick = null; S.sel = f.id; S.view = 'detail'; S.sheet = true; render(); toast(t('findPlaced')); }
   catch (e) { saveErr(); }
 }
 
@@ -580,17 +593,17 @@ function thin(pts) { const out = []; let last = null, carry = 0; for (const p of
 async function importGpx(file) {
   let h = curHunt(); if (!h) h = await createHunt(file.name.replace(/\.[^.]+$/, '').slice(0, 80) || defaultName(), Date.now());
   let pts = []; try { pts = parseGpx(await file.text()); } catch (e) {}
-  if (pts.length < 2) { toast(`No track points in ${file.name}. Export a GPX track, not only waypoints.`); return; }
+  if (pts.length < 2) { toast(t('noTrackPts', {name: file.name})); return; }
   if (S.rec && S.recId === h.id) await pauseRec(true);
   const add = thin(pts), had = h.track && h.track.length;
-  if (had && !(await confirmDlg('This hunt already has a track', 'Add the GPX to it, or cancel and start a new hunt for it from the menu.', 'Add to track'))) return;
+  if (had && !(await confirmDlg(t('hasTrackTitle'), t('hasTrackBody'), t('addToTrack')))) return;
   const track = (had ? h.track.concat(add) : add).sort((a, b) => (a[2] || 0) - (b[2] || 0));
   try {
     await putHunt(Object.assign(h, {track, trackName: file.name.slice(0, 120)}));
     let placed = 0;
     for (const f of findsOf(h.id)) { if (hasLoc(f) && f.src !== 'track') continue; const t = onTrack(track, f.at); if (!t) continue; await putFind(Object.assign({}, f, {lat: +t.lat.toFixed(7), lon: +t.lon.toFixed(7), src: 'track'})); placed++; }
     render(); fitHunt(h);
-    toast(`Track imported: ${fmtDist(trackDist(add)).join(' ')}.` + (placed ? ` ${placed} find${placed > 1 ? 's' : ''} placed by time.` : '') + (add[0][2] ? '' : ' It has no timestamps.'));
+    toast(t('imported', {d: fmtDist(trackDist(add)).join(' ')}) + (placed ? ' ' + t('placedByTime', {n: placed}) : '') + (add[0][2] ? '' : ' ' + t('noTimestamps')));
   } catch (e) { saveErr(); }
 }
 const xesc = s => String(s ?? '').replace(/[<>&"']/g, c => ({'<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;'}[c]));
@@ -609,54 +622,54 @@ function csvText(h) {
 }
 const toDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 async function backup() {
-  toast('Preparing backup');
+  toast(t('preparingBackup'));
   try {
     await flush();
     const photos = [];
     for (const p of await idb.all('photos')) if (p.blob) photos.push({id: p.id, data: await toDataURL(p.blob)});
     const data = JSON.stringify({app: 'groundtruth', v: 1, exported: new Date().toISOString(), hunts: [...S.hunts.values()], finds: [...S.finds.values()], photos});
     download(`groundtruth-backup-${toLocalInput(Date.now()).slice(0, 10)}.json`, data, 'application/json');
-  } catch (e) { toast("Couldn't build the backup."); }
+  } catch (e) { toast(t('backupErr')); }
 }
 async function restore(file) {
-  let d; try { d = JSON.parse(await file.text()); } catch (e) { toast("That file isn't a Groundtruth backup."); return; }
-  if (!d || d.app !== 'groundtruth' || !Array.isArray(d.hunts) || !Array.isArray(d.finds)) { toast("That file isn't a Groundtruth backup."); return; }
+  let d; try { d = JSON.parse(await file.text()); } catch (e) { toast(t('notBackup')); return; }
+  if (!d || d.app !== 'groundtruth' || !Array.isArray(d.hunts) || !Array.isArray(d.finds)) { toast(t('notBackup')); return; }
   try {
     let n = 0;
     for (const p of d.photos || []) { if (typeof p.id !== 'string' || typeof p.data !== 'string' || !p.data.startsWith('data:image/')) continue; const blob = await (await fetch(p.data)).blob(); await idb.put('photos', {id: p.id, blob}); }
     for (const h of d.hunts) { if (typeof h.id !== 'string') continue; await putHunt({id: h.id, name: String(h.name || 'Hunt').slice(0, 80), date: +h.date || Date.now(), track: Array.isArray(h.track) ? h.track.filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) : [], trackName: h.trackName ? String(h.trackName).slice(0, 120) : undefined, created: +h.created || Date.now()}); }
     for (const f of d.finds) { if (typeof f.id !== 'string' || typeof f.hunt !== 'string') continue; await putFind(Object.assign({}, f, {title: String(f.title || 'Find').slice(0, 120), notes: String(f.notes || '').slice(0, 2000), photos: Array.isArray(f.photos) ? f.photos.filter(p => p && typeof p.t === 'string') : []})); n++; }
-    persist(); render(); toast(`Restored ${d.hunts.length} hunt${d.hunts.length === 1 ? '' : 's'} and ${n} find${n === 1 ? '' : 's'}.`);
+    persist(); render(); toast(t('restored', {hunts: t('huntsN', {n: d.hunts.length}), finds: t('findsN', {n})}));
   } catch (e) { saveErr(); }
 }
 async function delFind(id) {
   const f = S.finds.get(id); if (!f) return;
-  if (!(await confirmDlg('Delete this find?', `"${f.title}" and its photos are removed from this device.`, 'Delete find'))) return;
-  try { S.finds.delete(id); await idb.del('finds', id); (f.photos || []).forEach(dropPhoto); S.sel = null; S.view = 'list'; render(); toast('Find deleted.'); } catch (e) { saveErr(); }
+  if (!(await confirmDlg(t('delFindTitle'), t('delFindBody', {title: f.title}), t('delFindBtn')))) return;
+  try { S.finds.delete(id); await idb.del('finds', id); (f.photos || []).forEach(dropPhoto); S.sel = null; S.view = 'list'; render(); toast(t('findDeleted')); } catch (e) { saveErr(); }
 }
 async function delHunt() {
   const h = curHunt(); if (!h) return; const fs = findsOf(h.id);
-  if (!(await confirmDlg(`Delete "${h.name}"?`, `The hunt, its track and ${fs.length} find${fs.length === 1 ? '' : 's'} with their photos are removed from this device.`, 'Delete hunt'))) return;
+  if (!(await confirmDlg(t('delHuntTitle', {name: h.name}), t('delHuntBody', {finds: t('findsN', {n: fs.length})}), t('delHuntBtn')))) return;
   try {
     if (S.rec && S.recId === h.id) await pauseRec(true);
     for (const f of fs) { S.finds.delete(f.id); await idb.del('finds', f.id); (f.photos || []).forEach(dropPhoto); }
-    S.hunts.delete(h.id); await idb.del('hunts', h.id); S.hunt = null; S.sel = null; S.view = 'list'; render(); toast('Hunt deleted.');
+    S.hunts.delete(h.id); await idb.del('hunts', h.id); S.hunt = null; S.sel = null; S.view = 'list'; render(); toast(t('huntDeleted'));
   } catch (e) { saveErr(); }
 }
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act]');
-  if (!$('#menu').hidden && !e.target.closest('#menu') && !(t && t.dataset.act === 'menu')) closeMenu();
-  if (!t) return;
-  const a = t.dataset.act, h = curHunt();
-  if (t.classList.contains('mi')) closeMenu();
+  const el = e.target.closest('[data-act]');
+  if (!$('#menu').hidden && !e.target.closest('#menu') && !(el && el.dataset.act === 'menu')) closeMenu();
+  if (!el) return;
+  const a = el.dataset.act, h = curHunt();
+  if (el.classList.contains('mi')) closeMenu();
   switch (a) {
     case 'menu': $('#menu').hidden ? openMenu() : closeMenu(); break;
     case 'rec': S.rec && S.recId === (h && h.id) ? pauseRec() : (S.rec ? (await pauseRec(true), startRec()) : startRec()); break;
     case 'log': openFind(null); break;
     case 'sheet': S.sheet = !S.sheet; if (!S.sheet && S.view === 'detail') S.view = 'list'; renderSide(); break;
-    case 'sel': select(t.dataset.id); break;
+    case 'sel': select(el.dataset.id); break;
     case 'back': S.view = 'list'; S.sel = null; if (coarse || innerWidth <= 860) S.sheet = true; render(); break;
     case 'edit': if (S.sel) openFind(S.sel); break;
     case 'delfind': if (S.sel) delFind(S.sel); break;
@@ -668,7 +681,7 @@ document.addEventListener('click', async e => {
     case 'layer': setLayer(S.layer === 'sat' ? 'map' : 'sat'); renderCtrls(); break;
     case 'band': S.band = !S.band; LS.set('band', S.band); restyle(); renderCtrls(); break;
     case 'others': S.others = !S.others; LS.set('others', S.others); drawOthers(); renderCtrls(); break;
-    case 'fit': if (!fitHunt()) toast('Nothing on this hunt to fit yet.'); break;
+    case 'fit': if (!fitHunt()) toast(t('nothingToFit')); break;
     case 'newhunt': huntDlg(null); break;
     case 'rename': if (h) huntDlg(h); break;
     case 'gpx': $('#gpxIn').click(); break;
@@ -680,10 +693,11 @@ document.addEventListener('click', async e => {
     case 'install': if (installEvt) { installEvt.prompt(); installEvt = null; } break;
     case 'delhunt': delHunt(); break;
     case 'gprev': case 'gnext': { const g = $('#gal'); if (g) g.scrollBy({left: (a === 'gnext' ? 1 : -1) * g.clientWidth, behavior: 'smooth'}); break; }
-    case 'lb': if (t.dataset.src) { const lb = $('#lb'); lb.firstElementChild.src = t.dataset.src; lb.hidden = false; } break;
+    case 'lb': if (el.dataset.src) { const lb = $('#lb'); lb.firstElementChild.src = el.dataset.src; lb.hidden = false; } break;
     case 'pics': $('#inPics').click(); break;
     case 'cam': $('#inCam').click(); break;
-    case 'rmphoto': if (F) { const [p] = F.photos.splice(+t.dataset.i, 1); if (p) { const j = F.added.indexOf(p); if (j >= 0) { F.added.splice(j, 1); dropPhoto(p); } else F.removed.push(p); } renderTiles(); } break;
+    case 'rmphoto': if (F) { const [p] = F.photos.splice(+el.dataset.i, 1); if (p) { const j = F.added.indexOf(p); if (j >= 0) { F.added.splice(j, 1); dropPhoto(p); } else F.removed.push(p); } renderTiles(); } break;
+    case 'lang': setLang(el.dataset.l); break;
     case 'mcancel': if (M) M.onCancel ? M.onCancel() : closeModal(); break;
   }
 });
@@ -695,7 +709,7 @@ for (const id of ['inPics', 'inCam']) $('#' + id).addEventListener('change', e =
 $('#gpxIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importGpx(f); });
 $('#bakIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); });
 $('#huntSel').addEventListener('change', async e => {
-  if (S.rec && S.recId !== e.target.value) { await pauseRec(true); toast('Tracking paused: you switched hunts.'); }
+  if (S.rec && S.recId !== e.target.value) { await pauseRec(true); toast(t('trackPausedSwitch')); }
   S.hunt = e.target.value; LS.set('hunt', S.hunt); S.sel = null; S.view = 'list'; S.pick = null; render(); fitHunt();
 });
 document.addEventListener('keydown', e => {
@@ -707,20 +721,29 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('beforeunload', e => { if (S.rec) { flush(); e.preventDefault(); e.returnValue = ''; } });
 
+function applyLang() {
+  const r = document.documentElement; r.lang = LANG; r.dir = LANG === 'he' ? 'rtl' : 'ltr';
+  LOC = LOCALES[LANG]; PR = new Intl.PluralRules(LOC);
+  $('#huntCap').textContent = t('hunt'); $('#huntSel').setAttribute('aria-label', t('hunt')); $('#menuBtn').setAttribute('aria-label', t('huntMenu'));
+  $('#map').setAttribute('aria-label', t('map')); $('#side').setAttribute('aria-label', t('finds')); $('#lb img').alt = t('findPhoto');
+  if (bannerKey) banner(bannerKey);
+}
+function setLang(l) { if (!LOCALES[l]) return; LANG = l; LS.set('lang', l); closeMenu(); applyLang(); render(); }
+
 /* ---------- boot ---------- */
 (async () => {
-  setLayer(S.layer); render();
+  applyLang(); setLayer(S.layer); render();
   try {
     const [hs, fs] = await Promise.all([idb.all('hunts'), idb.all('finds')]);
     for (const h of hs) { if (!Array.isArray(h.track)) h.track = []; S.hunts.set(h.id, h); }
     for (const f of fs) S.finds.set(f.id, f);
-  } catch (e) { banner("Can't open storage on this device. Private browsing blocks it."); }
+  } catch (e) { banner('storageBlocked'); }
   S.loaded = true;
   if (!S.hunts.size) S.sheet = false;
   render();
   if (!lastView) fitHunt();
   try { const p = navigator.permissions && await navigator.permissions.query({name: 'geolocation'}); if (p && p.state === 'granted') startGPS(); } catch (e) {}
-  if (!window.isSecureContext) banner('GPS needs HTTPS. Open this app from an https:// address.');
+  if (!window.isSecureContext) banner('httpsNeeded');
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 })();
