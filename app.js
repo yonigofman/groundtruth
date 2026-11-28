@@ -22,7 +22,7 @@ const P = {
   brush: '<path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>'
 };
-const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const ic = n => `<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 const MARK = (s = 18) => `<svg class="mark anim" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path class="mp" d="M7 3v18M7 12l6-6M7 12l6 6"/><circle class="mo" cx="7" cy="12" r="2.4"/><circle class="ml a" cx="14.5" cy="4.5" r="2.2"/><circle class="ml b" cx="14.5" cy="19.5" r="2.2"/></svg>`;
 const CATS = [['coin', 'Coin'], ['jewelry', 'Jewelry'], ['relic', 'Relic'], ['button', 'Button'], ['ammo', 'Ammo or shell'], ['junk', 'Junk'], ['other', 'Other']];
 const catKey = c => CATS.some(x => x[0] === c) ? c : 'other';
@@ -42,6 +42,8 @@ function t(k, v) {
   return v ? s.replace(/\{(\w+)\}/g, (m, x) => v[x] != null ? v[x] : m) : s;
 }
 const T = (k, v) => esc(t(k, v));
+const iso = s => '\u2068' + s + '\u2069';
+const pm = a => '\u2066±' + fmtAcc(a) + '\u2069';
 const nf = (x, d) => x.toLocaleString(LOC, {minimumFractionDigits: d, maximumFractionDigits: d});
 const fmtTime = ms => new Date(ms).toLocaleTimeString(LOC, {hour: '2-digit', minute: '2-digit'});
 const fmtDate = ms => new Date(ms).toLocaleDateString(LOC, {day: 'numeric', month: 'short', year: 'numeric'});
@@ -292,13 +294,13 @@ function renderTop() {
   const sel = $('#huntSel'), hs = hunts(), h = curHunt();
   sel.innerHTML = hs.length ? hs.map(x => `<option value="${esc(x.id)}"${h && x.id === h.id ? ' selected' : ''}>${esc(x.name || t('untitled'))} · ${esc(fmtDate(x.date || x.created))}</option>`).join('') : `<option value="">${T(S.loaded ? 'noHunts' : 'loading')}</option>`;
   sel.disabled = !hs.length;
-  $('#menuBtn').innerHTML = ic('more', 18);
+  $('#menuBtn').innerHTML = ic('more');
 }
 function renderStats() {
   const el = $('#stats'), h = curHunt(), tr = h && h.track || [];
   const live = S.rec && S.recId === (h && h.id), poor = S.gps === 'ok' && S.fix && S.fix.acc > S.set.maxAcc;
   const st = live ? (poor ? `<span class="rec poor">${T('trackingWeak')}</span>` : `<span class="rec on">${T('tracking')}</span>`) : `<span class="rec">${T(tr.length ? 'paused' : 'notTracking')}</span>`;
-  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS ±${fmtAcc(S.fix.acc)} ${T('u_m')}${esc(accQual(S.fix.acc))}</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${T({off: 'gpsOff', wait: 'gpsWait', denied: 'gpsBlocked', err: 'gpsNoFix'}[S.gps] || 'gpsOff')}</span>`;
+  const gps = S.gps === 'ok' && S.fix ? `<span class="gps${poor ? ' warn' : ''}">GPS <bdi dir="ltr">±${fmtAcc(S.fix.acc)}</bdi> ${T('u_m')}${esc(accQual(S.fix.acc))}</span>` : `<span class="gps${S.gps === 'denied' || S.gps === 'err' ? ' warn' : ''}">${T({off: 'gpsOff', wait: 'gpsWait', denied: 'gpsBlocked', err: 'gpsNoFix'}[S.gps] || 'gpsOff')}</span>`;
   const cc = (l, v) => `<div class="cc"><p class="cap">${l}</p><span class="v">${esc(v[0])}${v[1] ? `<small>${esc(v[1])}</small>` : ''}</span></div>`;
   let body = '';
   if (h) {
@@ -311,18 +313,18 @@ function renderStats() {
   el.innerHTML = `<div class="srow">${st}${gps}</div>${body}`;
 }
 function renderCtrls() {
-  $('#ctrls').innerHTML = `<button class="btn${S.follow && S.gps === 'ok' ? ' on' : ''}" data-act="locate" aria-label="${T('follow')}" title="${T('follow')} (L)">${ic('locate', 18)}</button>
-    <button class="btn" data-act="layer" aria-label="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}" title="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}">${ic('layers', 18)}</button>
-    <button class="btn${S.band ? ' on' : ''}" data-act="band" aria-pressed="${S.band}" aria-label="${T('bands')}" title="${T('bands')} (B)">${ic('brush', 18)}</button>
-    <button class="btn${S.others ? ' on' : ''}" data-act="others" aria-pressed="${S.others}" aria-label="${T('others')}" title="${T('others')} (H)">${ic('history', 18)}</button>
-    <button class="btn" data-act="fit" aria-label="${T('fit')}" title="${T('fit')} (F)">${ic('fit', 18)}</button>`;
+  $('#ctrls').innerHTML = `<button class="btn${S.follow && S.gps === 'ok' ? ' on' : ''}" data-act="locate" aria-label="${T('follow')}" title="${T('follow')} (L)">${ic('locate')}</button>
+    <button class="btn" data-act="layer" aria-label="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}" title="${T(S.layer === 'sat' ? 'toMap' : 'toSat')}">${ic('layers')}</button>
+    <button class="btn${S.band ? ' on' : ''}" data-act="band" aria-pressed="${S.band}" aria-label="${T('bands')}" title="${T('bands')} (B)">${ic('brush')}</button>
+    <button class="btn${S.others ? ' on' : ''}" data-act="others" aria-pressed="${S.others}" aria-label="${T('others')}" title="${T('others')} (H)">${ic('history')}</button>
+    <button class="btn" data-act="fit" aria-label="${T('fit')}" title="${T('fit')} (F)">${ic('fit')}</button>`;
 }
 function renderBar() {
   const h = curHunt(), live = S.rec && S.recId === (h && h.id), n = h ? findsOf(h.id).length : 0;
   $('#bar').innerHTML = `<button class="btn ${live ? 'sec' : 'out'} grow" data-act="rec">${ic(live ? 'pause' : 'play')} ${T(live ? 'pause' : h && h.track && h.track.length ? 'resume' : 'start')}</button>
     <button class="btn pri grow" data-act="log">${ic('camera')} ${T('logFind')}${coarse ? '' : ' <kbd>N</kbd>'}</button>
     <button class="btn out sq lg listb" data-act="sheet" aria-label="${T('findsList')}, ${n}" title="${T('finds')}">${ic('list')}</button>`;
-  const lb = $('.listb'); if (lb && n) lb.insertAdjacentHTML('beforeend', `<span class="mono" style="font-size:11px">${n}</span>`), lb.classList.remove('sq'), lb.style.padding = '0 10px';
+  const lb = $('.listb'); if (lb && n) lb.insertAdjacentHTML('beforeend', `<span class="mono">${n}</span>`), lb.classList.remove('sq'), lb.style.padding = '0 12px';
 }
 function renderPick() {
   if (!S.pick) { $('#pickbar').innerHTML = ''; return; }
@@ -343,24 +345,24 @@ function renderSide() {
     const on = f.id === S.sel, bits = [fmtTime(f.at)];
     if (Number.isFinite(f.depth)) bits.push(f.depth + ' ' + t('u_cm')); if (Number.isFinite(f.vdi)) bits.push(t('idShort', {v: f.vdi}));
     const ph = Array.isArray(f.photos) && f.photos[0];
-    return `<li><button class="fi${on ? ' on' : ''}" data-act="sel" data-id="${esc(f.id)}"><span class="node${on ? ' lit' : ''}${hasLoc(f) ? '' : ' un'}">${pad(i + 1)}</span><span class="fb"><span class="ft"><b>${esc(f.title)}</b><span class="tag">${esc(catLabel(f.cat))}</span></span><span class="fm">${esc(bits.join(' · '))}</span>${hasLoc(f) ? '' : `<span class="pip">${T('noLocation')}</span>`}</span>${ph ? `<img class="thumb" data-pid="${esc(ph.t)}" alt="">` : '<span></span>'}</button></li>`;
+    return `<li><button class="fi${on ? ' on' : ''}" data-act="sel" data-id="${esc(f.id)}"><span class="node${on ? ' lit' : ''}${hasLoc(f) ? '' : ' un'}">${pad(i + 1)}</span><span class="fb"><span class="ft"><b dir="auto">${esc(f.title)}</b><span class="tag">${esc(catLabel(f.cat))}</span></span><span class="fm">${esc(bits.join(' · '))}</span>${hasLoc(f) ? '' : `<span class="pip">${T('noLocation')}</span>`}</span>${ph ? `<img class="thumb" data-pid="${esc(ph.t)}" alt="">` : '<span></span>'}</button></li>`;
   }).join('') + '</ol>';
   hydrate(el);
 }
 function renderDetail(el) {
   const f0 = S.finds.get(S.sel), fs = findsOf(f0.hunt), i = fs.findIndex(x => x.id === S.sel), f = fs[i], h = S.hunts.get(f.hunt), photos = Array.isArray(f.photos) ? f.photos : [];
   const ll = hasLoc(f) ? `${f.lat.toFixed(6)},${f.lon.toFixed(6)}` : '';
-  el.innerHTML = `<div class="grab"></div><div class="dti"><div class="dh"><div class="dn">${pad(i + 1)}</div><div><p class="cap">${T('find')} · ${esc(fmtDate(f.at))}, ${esc(fmtTime(f.at))}</p><h2 class="disp">${esc(f.title)}</h2></div><button class="btn gh sq" data-act="back" aria-label="${T('back')}">${ic('x')}</button></div>
+  el.innerHTML = `<div class="grab"></div><div class="dti"><div class="dh"><div class="dn">${pad(i + 1)}</div><div><p class="cap">${T('find')} · ${esc(fmtDate(f.at))}, ${esc(fmtTime(f.at))}</p><h2 class="disp"><bdi>${esc(f.title)}</bdi></h2></div><button class="btn gh sq" data-act="back" aria-label="${T('back')}">${ic('x')}</button></div>
     ${photos.length ? `<div class="gal" id="gal" tabindex="0" aria-label="${T('photosAria')}">${photos.map((p, j) => `<button data-act="lb" data-lbpid="${esc(p.f || p.t)}" aria-label="${T('openPhoto', {n: j + 1})}"><img data-pid="${esc(p.f || p.t)}" alt="${T('photoN', {n: j + 1})}"></button>`).join('')}</div>${photos.length > 1 ? `<div class="gnav"><span class="hint">${T('photosN', {n: photos.length})}</span><button class="btn gh sq sm" data-act="gprev" aria-label="${T('prevPhoto')}">${ic('left')}</button><button class="btn gh sq sm" data-act="gnext" aria-label="${T('nextPhoto')}">${ic('right')}</button></div>` : ''}` : ''}
     <dl class="meta"><dt>${T('category')}</dt><dd>${esc(catLabel(f.cat))}</dd>
       <dt>${T('depth')}</dt><dd class="mono">${Number.isFinite(f.depth) ? esc(f.depth) + ' ' + T('u_cm') : '—'}</dd>
       <dt>${T('signalId')}</dt><dd class="mono">${Number.isFinite(f.vdi) ? esc(f.vdi) : '—'}</dd>
-      <dt>${T('location')}</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC(f.src))}${Number.isFinite(f.acc) ? ' ±' + esc(fmtAcc(f.acc)) + ' ' + T('u_m') : ''}</span>` : `<span class="pip">${T('noLocation')}</span>`}</dd>
+      <dt>${T('location')}</dt><dd>${hasLoc(f) ? `<span class="mono">${esc(fmtLL(f))}</span><span class="hint">${esc(SRC(f.src))}${Number.isFinite(f.acc) ? ' <bdi dir="ltr">±' + esc(fmtAcc(f.acc)) + '</bdi> ' + T('u_m') : ''}</span>` : `<span class="pip">${T('noLocation')}</span>`}</dd>
       ${hasLoc(f) ? `<dt>${T('fromYou')}</dt><dd class="mono" id="dist">—</dd>` : ''}
-      <dt>${T('hunt')}</dt><dd>${esc(h ? h.name : '')}</dd></dl>
+      <dt>${T('hunt')}</dt><dd><bdi>${esc(h ? h.name : '')}</bdi></dd></dl>
     ${f.notes ? `<p class="notes">${esc(f.notes)}</p>` : ''}
-    <div class="links">${ll ? `<button class="btn out sm" data-act="showmap">${ic('cross', 14)} ${T('showOnMap')}</button><a class="btn out sm" href="https://www.google.com/maps/search/?api=1&amp;query=${ll}" target="_blank" rel="noopener">${ic('ext', 14)} Google Maps</a>` : ''}</div>
-    <div class="acts"><button class="btn sec" data-act="edit">${ic('pencil', 14)} ${T('edit')}</button><button class="btn out" data-act="pick">${ic('cross', 14)} ${T(hasLoc(f) ? 'moveOnMap' : 'placeOnMap')}</button><span class="sp"></span><button class="btn gh" data-act="delfind" style="color:var(--danger)">${ic('trash', 14)} ${T('del')}</button></div></div>`;
+    <div class="links">${ll ? `<button class="btn out sm" data-act="showmap">${ic('cross')} ${T('showOnMap')}</button><a class="btn out sm" href="https://www.google.com/maps/search/?api=1&amp;query=${ll}" target="_blank" rel="noopener">${ic('ext')} Google Maps</a>` : ''}</div>
+    <div class="acts"><button class="btn sec" data-act="edit">${ic('pencil')} ${T('edit')}</button><button class="btn out" data-act="pick">${ic('cross')} ${T(hasLoc(f) ? 'moveOnMap' : 'placeOnMap')}</button><span class="sp"></span><button class="btn gh" data-act="delfind" style="color:var(--danger)">${ic('trash')} ${T('del')}</button></div></div>`;
   hydrate(el); updateDist();
 }
 function updateDist() {
@@ -420,7 +422,7 @@ function settingsDlg() {
   openModal(`<form><div class="dlh"><p class="cap">${T('settings')}</p><h2 id="mt" class="dt disp">${T('settingsTitle')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
     <div class="dlb"><div class="g2">
       <label class="fld"><span>${T('sweep')}</span><select class="inp" id="sSweep">${SWEEPS.map(v => `<option value="${v}"${v === s.sweep ? ' selected' : ''}>${nf(v, v % 1 ? 2 : 0)} ${T('u_m')}</option>`).join('')}</select></label>
-      <label class="fld"><span>${T('ignoreAcc')}</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>±${nf(v, v % 1 ? 1 : 0)} ${T('u_m')}${v < 1 ? ' (RTK)' : ''}</option>`).join('')}</select></label></div>
+      <label class="fld"><span>${T('ignoreAcc')}</span><select class="inp" id="sAcc">${ACCS.map(v => `<option value="${v}"${v === s.maxAcc ? ' selected' : ''}>\u2066±${nf(v, v % 1 ? 1 : 0)}\u2069 ${T('u_m')}${v < 1 ? ' (RTK)' : ''}</option>`).join('')}</select></label></div>
       <p class="hint">${T('sweepHint')}</p>
       <label class="chk"><input type="checkbox" id="sSmooth"${s.smooth ? ' checked' : ''}> ${T('smooth')}</label>
       <p class="hint">${T('smoothHint')}</p>
@@ -468,7 +470,7 @@ function avgResult(samples) {
   const acc = Math.max(Math.sqrt(1 / sw) * Math.sqrt(use.length / nEff), accs[0] * 0.35);
   return {lat: la / sw, lon: lo / sw, acc, n: use.length, dur};
 }
-const gpsLabel = av => av && av.n > 1 ? t('locAvg', {n: av.n, acc: fmtAcc(av.acc), u: t('u_m')}) : t('locNow', {acc: fmtAcc(S.fix ? S.fix.acc : 0), u: t('u_m')});
+const gpsLabel = av => av && av.n > 1 ? t('locAvg', {n: av.n, acc: pm(av.acc), u: t('u_m')}) : t('locNow', {acc: pm(S.fix ? S.fix.acc : 0), u: t('u_m')});
 function updateAvg() {
   const sel = $('#fLocMode'); if (!F || !sel) return;
   const o = sel.querySelector('option[value=gps]');
@@ -492,7 +494,7 @@ function openFind(id) {
   const o = id ? S.finds.get(id) : null, h = o ? S.hunts.get(o.hunt) : curHunt(), n = o ? findsOf(o.hunt).findIndex(x => x.id === id) + 1 : 0;
   F = {id, orig: o, huntId: o ? o.hunt : h && h.id, photos: o && Array.isArray(o.photos) ? o.photos.slice() : [], added: [], removed: [], tmp: [], photoLoc: null, photoTime: false, timeTouched: !!o, mode: null, avg: watchId != null ? (S.raw && Date.now() - S.raw.t < 3000 ? [S.raw] : []) : null, avgStart: Date.now()};
   const loc = o && hasLoc(o) ? `${o.lat.toFixed(6)}, ${o.lon.toFixed(6)}` : '';
-  openModal(`<form><div class="dlh"><p class="cap">${o ? T('findN', {n: pad(n)}) : T('newFind')}${h ? ' · ' + esc(h.name) : ''}</p><h2 id="mt" class="dt disp">${T(o ? 'editFind' : 'logAFind')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
+  openModal(`<form><div class="dlh"><p class="cap">${o ? T('findN', {n: pad(n)}) : T('newFind')}${h ? ' · <bdi>' + esc(h.name) + '</bdi>' : ''}</p><h2 id="mt" class="dt disp">${T(o ? 'editFind' : 'logAFind')}</h2><button type="button" class="btn gh sq" data-act="mcancel" aria-label="${T('close')}">${ic('x')}</button></div>
     <div class="dlb"><div class="tiles" id="tiles"></div>
     <div class="g2">
       <label class="fld s2"><span>${T('whatIsIt')}</span><input class="inp" id="fTitle" maxlength="120" placeholder="${T('titlePh')}" value="${esc(o ? o.title : '')}"></label>
@@ -509,9 +511,9 @@ function openFind(id) {
 }
 function renderTiles() {
   const el = $('#tiles'); if (!el || !F) return;
-  el.innerHTML = F.photos.map((p, i) => `<div class="tile"><img data-pid="${esc(p.t)}" alt="${T('photoN', {n: i + 1})}"><button type="button" class="tx" data-act="rmphoto" data-i="${i}" aria-label="${T('removePhoto', {n: i + 1})}">${ic('x', 12)}</button></div>`).join('')
+  el.innerHTML = F.photos.map((p, i) => `<div class="tile"><img data-pid="${esc(p.t)}" alt="${T('photoN', {n: i + 1})}"><button type="button" class="tx" data-act="rmphoto" data-i="${i}" aria-label="${T('removePhoto', {n: i + 1})}">${ic('x')}</button></div>`).join('')
     + F.tmp.map(() => `<div class="tile" aria-label="${T('processingPhoto')}">${MARK(24)}</div>`).join('')
-    + (coarse ? `<button type="button" class="tile add" data-act="cam">${ic('camera', 18)}<span>${T('takePhoto')}</span></button>` : '') + `<button type="button" class="tile add" data-act="pics">${ic('image', 18)}<span>${T(coarse ? 'fromGallery' : 'addPhotos')}</span></button>`;
+    + (coarse ? `<button type="button" class="tile add" data-act="cam">${ic('camera')}<span>${T('takePhoto')}</span></button>` : '') + `<button type="button" class="tile add" data-act="pics">${ic('image')}<span>${T(coarse ? 'fromGallery' : 'addPhotos')}</span></button>`;
   hydrate(el);
   $('#fSave').disabled = F.tmp.length > 0; $('#upHint').textContent = F.tmp.length ? t('processingPhotos') : '';
 }
@@ -537,7 +539,7 @@ async function addPhoto(file) {
     if (gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && !me2.photoLoc) me2.photoLoc = {lat: gps.latitude, lon: gps.longitude};
     const dt = meta && meta.DateTimeOriginal;
     if (dt instanceof Date && !isNaN(dt) && !me2.timeTouched && !me2.photoTime && Math.abs(dt.getTime() - Date.now()) > 5 * 60000) { me2.photoTime = true; $('#fAt').value = toLocalInput(dt.getTime()); }
-  } catch (e) { toast(t('photoErr', {name: file.name})); }
+  } catch (e) { toast(t('photoErr', {name: iso(file.name)})); }
   finally { me2.tmp = me2.tmp.filter(k => k !== key); if (F === me2) { renderTiles(); renderLoc(); } }
 }
 async function saveFind() {
@@ -561,7 +563,7 @@ async function saveFind() {
     S.hunt = h.id; S.sel = f.id; S.view = 'detail';
     if (mode === 'map') { startPick(f.id); return; }
     S.sheet = !coarse || !isNew; render();
-    toast(isNew ? (loc ? t('findLogged', {src: SRC(src), acc: acc ? ' ±' + fmtAcc(acc) + ' ' + t('u_m') : ''}) : t('findLoggedNoLoc')) : t('findUpdated'));
+    toast(isNew ? (loc ? t('findLogged', {src: SRC(src), acc: acc ? ' ' + pm(acc) + ' ' + t('u_m') : ''}) : t('findLoggedNoLoc')) : t('findUpdated'));
   } catch (e) { btn.disabled = false; saveErr(); }
 }
 function startPick(id) {
@@ -593,7 +595,7 @@ function thin(pts) { const out = []; let last = null, carry = 0; for (const p of
 async function importGpx(file) {
   let h = curHunt(); if (!h) h = await createHunt(file.name.replace(/\.[^.]+$/, '').slice(0, 80) || defaultName(), Date.now());
   let pts = []; try { pts = parseGpx(await file.text()); } catch (e) {}
-  if (pts.length < 2) { toast(t('noTrackPts', {name: file.name})); return; }
+  if (pts.length < 2) { toast(t('noTrackPts', {name: iso(file.name)})); return; }
   if (S.rec && S.recId === h.id) await pauseRec(true);
   const add = thin(pts), had = h.track && h.track.length;
   if (had && !(await confirmDlg(t('hasTrackTitle'), t('hasTrackBody'), t('addToTrack')))) return;
@@ -603,7 +605,8 @@ async function importGpx(file) {
     let placed = 0;
     for (const f of findsOf(h.id)) { if (hasLoc(f) && f.src !== 'track') continue; const t = onTrack(track, f.at); if (!t) continue; await putFind(Object.assign({}, f, {lat: +t.lat.toFixed(7), lon: +t.lon.toFixed(7), src: 'track'})); placed++; }
     render(); fitHunt(h);
-    toast(t('imported', {d: fmtDist(trackDist(add)).join(' ')}) + (placed ? ' ' + t('placedByTime', {n: placed}) : '') + (add[0][2] ? '' : ' ' + t('noTimestamps')));
+    const parts = [t('imported', {d: fmtDist(trackDist(add)).join(' ')})]; if (placed) parts.push(t('placedByTime', {n: placed})); if (!add[0][2]) parts.push(t('noTimestamps'));
+    toast(parts.length > 1 ? parts.join('. ') + '.' : parts[0]);
   } catch (e) { saveErr(); }
 }
 const xesc = s => String(s ?? '').replace(/[<>&"']/g, c => ({'<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;'}[c]));
@@ -644,12 +647,12 @@ async function restore(file) {
 }
 async function delFind(id) {
   const f = S.finds.get(id); if (!f) return;
-  if (!(await confirmDlg(t('delFindTitle'), t('delFindBody', {title: f.title}), t('delFindBtn')))) return;
+  if (!(await confirmDlg(t('delFindTitle'), t('delFindBody', {title: iso(f.title)}), t('delFindBtn')))) return;
   try { S.finds.delete(id); await idb.del('finds', id); (f.photos || []).forEach(dropPhoto); S.sel = null; S.view = 'list'; render(); toast(t('findDeleted')); } catch (e) { saveErr(); }
 }
 async function delHunt() {
   const h = curHunt(); if (!h) return; const fs = findsOf(h.id);
-  if (!(await confirmDlg(t('delHuntTitle', {name: h.name}), t('delHuntBody', {finds: t('findsN', {n: fs.length})}), t('delHuntBtn')))) return;
+  if (!(await confirmDlg(t('delHuntTitle', {name: iso(h.name)}), t('delHuntBody', {finds: t('findsN', {n: fs.length})}), t('delHuntBtn')))) return;
   try {
     if (S.rec && S.recId === h.id) await pauseRec(true);
     for (const f of fs) { S.finds.delete(f.id); await idb.del('finds', f.id); (f.photos || []).forEach(dropPhoto); }

@@ -1,11 +1,11 @@
 /* Groundtruth service worker: app shell offline, map tiles cached as you view them. */
-const SHELL_CACHE = 'gt-shell-v3';
+const SHELL_CACHE = 'gt-shell-v4';
 const TILE_CACHE = 'gt-tiles-v2';
 const TILE_LIMIT = 2500;
 const SHELL = [
   './', './index.html', './app.css', './i18n.js', './app.js', './manifest.webmanifest',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/exifr/lite.umd.js',
-  './fonts/InstrumentSans-Variable.woff2', './fonts/InstrumentSansCondensed-Variable.woff2', './fonts/JetBrainsMono-Variable.woff2',
+  './fonts/InstrumentSans-Variable.woff2', './fonts/InstrumentSansCondensed-Variable.woff2', './fonts/JetBrainsMono-Variable.woff2', './fonts/Heebo-Hebrew-Variable.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 const TILE_HOSTS = ['server.arcgisonline.com', 'tile.openstreetmap.org'];
